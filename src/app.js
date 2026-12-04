@@ -237,12 +237,10 @@ const annMode = () => { const a = A.me?.p?.ann; return a === "en" || a === "off"
 const urLine = s => "مراقبہ " + SPOKEN[s][0] + " کا وقت ختم ہو چکا ہے";
 async function announce(s) {
   const mode = annMode(); if (mode === "off") return "off";
-  if (mode === "en") { await N.speak("The time for muraqaba of " + sn(s, "en") + " has ended", "en-US"); return "en-US"; }
-  const v = await N.voiceFor();
-  if (v.startsWith("ur")) await N.speak(urLine(s), v);
-  else if (v.startsWith("hi")) await N.speak("मुराक़बा " + SPOKEN[s][1] + " का वक़्त ख़त्म हो चुका है", v);
-  else await N.speak("The time for muraqaba of " + sn(s, "en") + " has ended", "en-US");
-  return v;
+  const en = { lang: "en-US", text: "The time for muraqaba of " + sn(s, "en") + " has ended" };
+  if (mode === "en") return N.speakFirst([en]);
+  const ur = urLine(s), hi = "मुराक़बा " + SPOKEN[s][1] + " का वक़्त ख़त्म हो चुका है";
+  return N.speakFirst([{ lang: "ur-PK", text: ur }, { lang: "ur-IN", text: ur }, { lang: "ur", text: ur }, { lang: "hi-IN", text: hi }, en]);
 }
 function scheduleRest() {
   const items = []; let at = Date.now() + (segMs(run.i) - elapsed());
@@ -330,7 +328,18 @@ function vTimer() {
     box.innerHTML = `<div class="note"><b>${t("alarmPerm")}</b> — ${t("alarmHint")} <button class="btn sm" id="bAlarm">${t("alarmPerm")}</button></div>`;
     box.querySelector("#bAlarm").onclick = async () => { await N.askExactAlarm(); setTimeout(() => { if (location.hash === "#timer") vTimer(); }, 1500); };
   });
-  v.querySelector("#bTest").onclick = async () => { const m = v.querySelector("#vMsg"); m.textContent = t("testing"); N.primeAudio(); N.bell(1); await new Promise(r => setTimeout(r, 2600)); const used = await announce(cur()); m.textContent = used === "off" || used === "en-US" && annMode() === "en" ? "" : String(used).startsWith("ur") ? "" : String(used).startsWith("hi") ? t("hindiVoice") : t("noVoice"); };
+  v.querySelector("#bTest").onclick = async () => {
+    const m = v.querySelector("#vMsg"); m.textContent = t("testing"); N.primeAudio(); N.bell(1);
+    await new Promise(r => setTimeout(r, 2600));
+    const used = await announce(cur()), info = N.voiceInfo(), U = A.lang === "ur";
+    if (used === "off") { m.textContent = ""; return; }
+    if (!used) {
+      m.innerHTML = esc(U ? "آواز نہیں چل سکی۔ فون کی آواز (میڈیا والیوم) بڑھائیں، پھر نیچے سے اردو آواز انسٹال کریں۔" : "No voice could play. Turn up the phone's media volume, then install the Urdu voice below.") + `<br><small>${esc(info.error)}</small><br><button class="btn sm" id="bInst">${U ? "آواز انسٹال کریں" : "Install voice"}</button>`;
+      const b = m.querySelector("#bInst"); if (b) b.onclick = () => N.openVoiceInstall(); return;
+    }
+    m.textContent = (U ? "آواز: " : "Voice: ") + used + (used.startsWith("ur") ? "" : " — " + (used.startsWith("hi") ? t("hindiVoice") : t("noVoice")));
+    if (!used.startsWith("ur")) { m.insertAdjacentHTML("beforeend", `<br><button class="btn sm" id="bInst">${U ? "اردو آواز انسٹال کریں" : "Install Urdu voice"}</button>`); m.querySelector("#bInst").onclick = () => N.openVoiceInstall(); }
+  };
   drawDial();
 }
 

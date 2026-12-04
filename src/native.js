@@ -30,30 +30,37 @@ export function bell(times = 1) {
   for (let i = 0; i < times; i++) setTimeout(() => { try { const a = bellEl.cloneNode(); a.play().catch(() => {}); } catch (e) {} }, i * 1700);
 }
 
-/* voice: Urdu if the phone has it, otherwise the Hindi voice (reads Urdu clearly), otherwise English */
-let voiceLang = null;
-export async function voiceFor() {
-  if (voiceLang) return voiceLang;
-  try {
-    if (isNative) {
-      const t = await P("tts");
-      for (const l of ["ur-PK", "ur-IN", "ur", "hi-IN"]) { const r = await t.isLanguageSupported({ lang: l }); if (r && r.supported) { voiceLang = l; break; } }
-    } else {
-      const vs = speechSynthesis.getVoices(); const v = vs.find(x => /^ur/i.test(x.lang)) || vs.find(x => /^hi/i.test(x.lang)); if (v) voiceLang = v.lang;
-    }
-  } catch (e) {}
-  return voiceLang || (voiceLang = "en-US");
+/* voice: try Urdu, then the Hindi voice (reads Urdu clearly), then English, until one actually speaks.
+   The Android speech engine starts in the background, so wait for it instead of giving up. */
+let lastVoice = null, lastErr = "";
+export const voiceInfo = () => ({ voice: lastVoice, error: lastErr });
+async function ttsReady(t) {
+  for (let i = 0; i < 12; i++) { try { await t.getSupportedLanguages(); return true; } catch (e) { lastErr = String(e && (e.message || e)); await new Promise(r => setTimeout(r, 500)); } }
+  return false;
 }
-export async function speak(text, lang) {
-  try {
-    if (isNative) { const t = await P("tts"); await t.speak({ text, lang, rate: 0.85, volume: 1, category: "playback", queueStrategy: 0 }); return true; }
-    return await new Promise(res => {
-      speechSynthesis.cancel();
-      const u = new SpeechSynthesisUtterance(text); const v = speechSynthesis.getVoices().find(x => x.lang.toLowerCase().replace("_", "-").startsWith(lang.slice(0, 2).toLowerCase()));
-      if (v) u.voice = v; u.lang = lang; u.rate = .85; u.onend = () => res(true); u.onerror = () => res(false); speechSynthesis.speak(u);
-    });
-  } catch (e) { return false; }
+async function nativeSpeak(text, lang) {
+  const t = await P("tts");
+  if (!(await ttsReady(t))) return false;
+  try { await t.speak({ text, lang, rate: 0.85, pitch: 1, volume: 1, queueStrategy: 0 }); lastVoice = lang; lastErr = ""; return true; }
+  catch (e) { lastErr = lang + ": " + String(e && (e.message || e)); return false; }
 }
+function webSpeak(text, lang) {
+  return new Promise(res => {
+    try {
+      const v = speechSynthesis.getVoices().find(x => x.lang.toLowerCase().replace("_", "-").startsWith(lang.slice(0, 2).toLowerCase()));
+      if (!v && !lang.startsWith("en")) return res(false);
+      speechSynthesis.cancel(); const u = new SpeechSynthesisUtterance(text); if (v) u.voice = v; u.lang = lang; u.rate = .85;
+      u.onend = () => { lastVoice = lang; res(true); }; u.onerror = e => { lastErr = lang + ": " + (e.error || "error"); res(false); }; speechSynthesis.speak(u);
+    } catch (e) { res(false); }
+  });
+}
+// lines: [{lang, text}] in order of preference; speaks the first that works
+export async function speakFirst(lines) {
+  for (const l of lines) { if (await (isNative ? nativeSpeak(l.text, l.lang) : webSpeak(l.text, l.lang))) return l.lang; }
+  return null;
+}
+export async function openVoiceInstall() { if (!isNative) return; try { const t = await P("tts"); await t.openInstall(); } catch (e) { lastErr = String(e && (e.message || e)); } }
+export async function voiceLangs() { if (!isNative) return speechSynthesis.getVoices().map(v => v.lang); try { const t = await P("tts"); await ttsReady(t); return (await t.getSupportedLanguages()).languages || []; } catch (e) { return []; } }
 
 /* keep the screen on during muraqaba */
 let wl = null;
