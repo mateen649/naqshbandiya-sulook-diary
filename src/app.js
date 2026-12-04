@@ -4,7 +4,7 @@ import * as N from "./native.js";
 import { range, shift, rangeTitle, periodData, summary, summaryText, drawPdf, sn, dayName } from "./report.js";
 
 /* ---------------- state ---------------- */
-const A = { be: null, user: null, me: null, role: null, shaikh: null, guide: null, myShaikh: null, seen: {}, days: {}, comments: {}, per: "w", anchor: today(), dayKey: today(), saaliks: null, sCache: {}, lang: "ur" };
+const A = { seq: 0, be: null, user: null, me: null, role: null, shaikh: null, guide: null, myShaikh: null, seen: {}, days: {}, comments: {}, per: "w", anchor: today(), dayKey: today(), saaliks: null, sCache: {}, lang: "ur" };
 try { A.lang = localStorage.getItem("nsd.lang") || "ur"; } catch (e) {}
 const t = k => (T[k] || [k, k])[A.lang === "ur" ? 1 : 0];
 const L = () => A.lang;
@@ -31,15 +31,22 @@ const saveMe = patch => { Object.assign(A.me, patch); try { localStorage.setItem
 const saveDay = (uid, k) => later("day" + k, () => save(`users/${uid}/days/${k}`, dayCache(uid)[k], false, true), 700);
 
 /* ---------------- boot ---------------- */
+function loadingView(msg) { applyLang(); app.innerHTML = `<div class="loading"><div class="spin"></div><div>${esc(msg || "")}</div></div>`; }
 export async function boot() {
+  applyLang(); loadingView();
   const demo = !hasFirebase || new URLSearchParams(location.search).has("demo");
   A.be = await backend(demo);
-  applyLang();
   A.be.onAuth(async u => {
-    A.user = u;
-    if (!u) return signInView();
+    A.user = u; A.seq++; A.comments = {}; A.days = {};
+    if (!u) { A.me = null; return signInView(); }
+    loadingView(A.lang === "ur" ? "ڈائری کھل رہی ہے…" : "Opening your diary…");
     try { await loadMe(); } catch (e) { console.error(e); }
-    if (!location.hash || location.hash === "#") location.hash = A.role === "shaikh" ? "#saaliks" : "#today"; else route();
+    if (!A.user || A.user.uid !== u.uid) return;
+    const home = A.role === "shaikh" ? "#saaliks" : "#today";
+    const h = location.hash.slice(1).split("/")[0];
+    const valid = A.role === "shaikh" ? ["saaliks", "inbox", "settings", "s"] : ["today", "timer", "report", "ahwaal", "profile"];
+    if (!valid.includes(h)) { history.replaceState(null, "", home); }
+    route();
   });
   addEventListener("hashchange", route);
   N.onBack(() => {
@@ -85,7 +92,7 @@ const ICON = {
   settings: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>',
 };
 function applyLang() { document.documentElement.lang = A.lang; document.documentElement.dir = A.lang === "ur" ? "rtl" : "ltr"; }
-function setLang(l) { A.lang = l; try { localStorage.setItem("nsd.lang", l); } catch (e) {} applyLang(); route(); }
+function setLang(l) { if (A.lang === l) return; A.lang = l; try { localStorage.setItem("nsd.lang", l); } catch (e) {} applyLang(); window.scrollTo(0, 0); route(); }
 function shell(title, body, opt = {}) {
   const tabs = A.role === "shaikh" ? [["saaliks", "tSaaliks"], ["inbox", "tAhwaal", "ahwaal"], ["settings", "tSettings"]] : [["today", "tToday"], ["timer", "tTimer"], ["report", "tReport"], ["ahwaal", "tAhwaal"], ["profile", "tProfile"]];
   const curTab = opt.tab || location.hash.slice(1).split("/")[0];
@@ -111,13 +118,25 @@ function signInView() {
     <div class="lang" role="group"><button id="lur" aria-pressed="${A.lang === "ur"}">اردو</button><button id="len" aria-pressed="${A.lang === "en"}">EN</button></div></div>`;
   document.getElementById("lur").onclick = () => { A.lang = "ur"; localStorage.setItem("nsd.lang", "ur"); signInView(); };
   document.getElementById("len").onclick = () => { A.lang = "en"; localStorage.setItem("nsd.lang", "en"); signInView(); };
-  const go = async role => { try { document.getElementById("err").textContent = ""; await A.be.signIn(role); } catch (e) { document.getElementById("err").textContent = (e && (e.message || e.code)) || "Sign-in failed"; } };
-  if (demo) { document.getElementById("dSa").onclick = () => go("saalik"); document.getElementById("dSh").onclick = () => go("shaikh"); }
-  else document.getElementById("gIn").onclick = () => go();
+  const go = async (role, btn) => {
+    const err = document.getElementById("err"), label = btn.innerHTML;
+    app.querySelectorAll(".signin .btn").forEach(b => b.disabled = true);
+    btn.innerHTML = `<span class="spin"></span>${A.lang === "ur" ? "داخل ہو رہے ہیں…" : "Signing in…"}`; err.textContent = "";
+    try { await A.be.signIn(role); }
+    catch (e) {
+      if (!document.body.contains(btn)) return;
+      app.querySelectorAll(".signin .btn").forEach(b => b.disabled = false); btn.innerHTML = label;
+      const m = String((e && (e.message || e.code)) || "");
+      err.textContent = /cancel/i.test(m) ? "" : (A.lang === "ur" ? "داخلہ نہیں ہو سکا۔ دوبارہ کوشش کریں۔ " : "Sign-in failed. Please try again. ") + m;
+    }
+  };
+  if (demo) { const a = document.getElementById("dSa"), b = document.getElementById("dSh"); a.onclick = () => go("saalik", a); b.onclick = () => go("shaikh", b); }
+  else { const g = document.getElementById("gIn"); g.onclick = () => go(undefined, g); }
 }
 
 function route() {
   if (!A.user || !A.me) return;
+  A.seq++; closeCounterSilently();
   const [v, a, b] = location.hash.slice(1).split("/");
   if (A.role === "shaikh") {
     if (v === "s" && a) return vSaalik(a, b || "taaruf");
@@ -139,10 +158,11 @@ async function getDay(uid, k) {
   return c[k];
 }
 async function vToday() {
-  const uid = uidMe(), k = A.dayKey;
+  const my = ++A.seq, uid = uidMe(), k = A.dayKey;
   const d = await getDay(uid, k);
-  let cm = null;
-  if (A.me.shaikhId) cm = await A.be.get(`users/${uid}/comments/${k}`).catch(() => null);
+  let cm = A.comments[k];
+  if (cm === undefined && A.me.shaikhId) { cm = await Promise.race([A.be.get(`users/${uid}/comments/${k}`).catch(() => null), new Promise(r => setTimeout(() => r(null), 2500))]); A.comments[k] = cm; }
+  if (my !== A.seq) return;
   const fri = pd(k).getDay() === 5, mam = A.guide?.mam || {}, tgt = { dur: +mam.dur || 100, ist: +mam.ist || 100 };
   const extra = mam.extra || [];
   const lab = (en, ur) => A.lang === "ur" ? ur : en;
@@ -195,6 +215,7 @@ function openCounter(uid, k, key, target, label) {
   el.querySelector("#tDone").onclick = closeCounter;
 }
 function closeCounter() { document.querySelector(".tb")?.remove(); if (location.hash.startsWith("#today") || !location.hash) vToday(); }
+function closeCounterSilently() { document.querySelector(".tb")?.remove(); }
 
 /* ================= SAALIK: MURAQABA TIMER ================= */
 const run = { on: false, paused: false, i: 0, acc: 0, t0: 0, plan: [], pre: 0, done: false };
@@ -277,12 +298,12 @@ function renderPlan() {
   box.innerHTML = P.map((p, k) => `<div class="prow${run.on && run.i === k ? " cur" : ""}"><span class="ix">${k + 1}</span><select data-k="${k}" class="ps" aria-label="Sabaq"${run.on ? " disabled" : ""}>${opts(+p.s)}</select><input class="pm" data-k="${k}" type="number" inputmode="numeric" min="1" max="240" value="${p.m}" aria-label="${t("min")}"${run.on ? " disabled" : ""}><button class="x" data-k="${k}" aria-label="Remove"${run.on ? " disabled" : ""}>×</button></div>`).join("");
   document.getElementById("tot").textContent = t("total") + ": " + nfmt(P.reduce((a, p) => a + (+p.m || 0), 0)) + " " + t("min");
 }
-async function vTimer() {
-  const ok = await N.exactAlarmOk();
+function vTimer() {
+  const my = ++A.seq;
   const v = shell(t("tTimer"), `<div class="tgrid"><div>
       <div class="dial"><svg id="dsvg" aria-hidden="true"></svg><div class="dc"><div class="nm" id="dName"></div><div class="tm" id="dTime">00:00</div><div class="st" id="dStat"></div></div></div>
       <div class="ctl">${run.on ? `<button class="btn" id="bPause">${run.paused ? t("resume") : t("pause")}</button><button class="btn" id="bStop">${t("stop")}</button>` : `<button class="btn pri" id="bStart">${t("start")}</button>`}</div>
-      ${!ok ? `<div class="note"><b>${t("alarmPerm")}</b> — ${t("alarmHint")} <button class="btn sm" id="bAlarm">${t("alarmPerm")}</button></div>` : ""}
+      <div id="alarmBox"></div>
       <p class="note">${t("screenNote")}</p></div>
     <div><h2 class="h2">${t("planH")}</h2><p class="hint">${t("planHint")}</p><div class="plan" id="plan"></div>
       <div class="row" style="justify-content:space-between;margin-top:8px"><div class="row"><button class="btn sm" id="bAdd"${run.on ? " disabled" : ""}>${t("addSabaq")}</button>${A.guide?.plan?.length ? `<button class="btn sm" id="bSh"${run.on ? " disabled" : ""}>${t("shaikhPlan")}</button>` : ""}</div><strong id="tot"></strong></div>
@@ -298,7 +319,11 @@ async function vTimer() {
   if (v.querySelector("#bStart")) v.querySelector("#bStart").onclick = startRun;
   if (v.querySelector("#bPause")) v.querySelector("#bPause").onclick = () => { if (run.paused) { run.paused = false; run.t0 = Date.now(); N.keepAwake(true); scheduleRest(); } else { run.acc = elapsed(); run.paused = true; N.keepAwake(false); N.cancelSegments(); } persistRun(); vTimer(); };
   if (v.querySelector("#bStop")) v.querySelector("#bStop").onclick = () => { if (!run.pre) logMinutes(run.plan[run.i].s, Math.min(elapsed(), segMs(run.i))); finish(false); };
-  if (v.querySelector("#bAlarm")) v.querySelector("#bAlarm").onclick = async () => { await N.askExactAlarm(); setTimeout(vTimer, 1500); };
+  Promise.race([N.exactAlarmOk(), new Promise(r => setTimeout(() => r(true), 3000))]).then(ok => {
+    if (ok || my !== A.seq) return; const box = v.querySelector("#alarmBox"); if (!box) return;
+    box.innerHTML = `<div class="note"><b>${t("alarmPerm")}</b> — ${t("alarmHint")} <button class="btn sm" id="bAlarm">${t("alarmPerm")}</button></div>`;
+    box.querySelector("#bAlarm").onclick = async () => { await N.askExactAlarm(); setTimeout(() => { if (location.hash === "#timer") vTimer(); }, 1500); };
+  });
   v.querySelector("#bTest").onclick = async () => { const m = v.querySelector("#vMsg"); m.textContent = t("testing"); N.primeAudio(); N.bell(1); await new Promise(r => setTimeout(r, 2000)); await announce(cur(), false); m.textContent = (await N.urduVoice()) ? "" : t("noVoice"); };
   drawDial();
 }
@@ -319,6 +344,7 @@ async function reportInto(box, who) {
   box.querySelector("#wPrev").onclick = () => { A.anchor = shift(A.per, A.anchor, -1); reportInto(box, who); };
   box.querySelector("#wNext").onclick = () => { A.anchor = shift(A.per, A.anchor, 1); reportInto(box, who); };
   const days = await loadRange(who.uid, A.per, A.anchor);
+  if (!box.isConnected) return;
   const extra = who.guide?.mam?.extra || [];
   const r = periodData(A.per, A.anchor, days, extra), secs = summary(r, L(), who.cur, who.sifat);
   const n = nfmt;
@@ -345,10 +371,11 @@ function vReport() {
 
 /* ================= SAALIK: AHWAAL ================= */
 async function vAhwaal() {
-  const uid = uidMe();
-  const v = shell(t("tAhwaal"), `<p class="empty">…</p>`);
+  const my = ++A.seq, uid = uidMe();
+  const v = shell(t("tAhwaal"), `<div class="loading" style="min-height:40vh"><div class="spin"></div></div>`);
   if (!A.me.shaikhId) { v.innerHTML = `<p class="empty">${t("needShaikh")}</p><p style="text-align:center"><a class="btn pri" href="#profile" style="display:inline-flex;align-items:center;text-decoration:none">${t("tProfile")}</a></p>`; return; }
   const list = (await A.be.list(`users/${uid}/ahwaal`).catch(() => [])).sort((a, b) => b.at - a.at);
+  if (my !== A.seq) return;
   let draft = ""; try { draft = localStorage.getItem("nsd.draft") || ""; } catch (e) {}
   v.innerHTML = `<div class="card"><h2 class="h2">${t("ahwaalH")}</h2><p class="hint">${t("ahwaalHint")}</p><textarea id="aTxt" style="min-height:170px">${esc(draft)}</textarea>
       <label class="ckl"><input type="checkbox" id="aAtt" checked> <span>${t("attach")}</span></label>
@@ -447,8 +474,10 @@ const sName = u => u.p?.name || u.name || u.email || "—";
 const lastTxt = u => u.last == null ? t("never") : u.gap === 0 ? t("today") : nfmt(u.gap) + " " + t("daysAgo");
 function sabaqSince(u) { const h = (u.guide?.history || []).filter(x => x.s === (u.guide?.cur ?? u.p?.cur)).pop(); if (!h) return ""; const d = Math.round((pd(today()) - pd(h.date)) / 864e5); return nfmt(d) + " " + (A.lang === "ur" ? "دن" : "days"); }
 async function vSaaliks() {
-  const v = shell(A.myShaikh?.name || t("tSaaliks"), `<p class="empty">…</p>`);
+  const my = ++A.seq;
+  const v = shell(A.myShaikh?.name || t("tSaaliks"), `<div class="loading" style="min-height:40vh"><div class="spin"></div></div>`);
   const list = await loadSaaliks(true);
+  if (my !== A.seq) return;
   if (!list.length) { v.innerHTML = `<div class="card" style="text-align:center"><p>${t("noSaaliks")}</p><div class="code">${esc(A.myShaikh?.code || "—")}</div><a href="#settings" class="hint">${t("tSettings")}</a></div>`; shellDot(); return; }
   v.innerHTML = `<div class="sl">${list.map(u => {
     const c = u.guide?.cur ?? u.p?.cur ?? 0, w = u.wk;
@@ -460,17 +489,22 @@ async function vSaaliks() {
 }
 function shellDot() { const a = document.querySelector('nav.tabs a[href="#inbox"]'); if (a && (A.saaliks || []).some(s => s.unread) && !a.querySelector(".dot")) a.insertAdjacentHTML("beforeend", '<i class="dot"></i>'); }
 async function vInbox() {
-  const v = shell(t("tAhwaal"), `<p class="empty">…</p>`);
+  const my = ++A.seq;
+  const v = shell(t("tAhwaal"), `<div class="loading" style="min-height:40vh"><div class="spin"></div></div>`);
   const list = await loadSaaliks(false);
   const items = await Promise.all(list.map(async u => { const ls = await A.be.list(`users/${u.id}/ahwaal`).catch(() => []); ls.sort((a, b) => b.at - a.at); return { u, a: ls[0], open: ls.filter(x => !x.reply).length }; }));
+  if (my !== A.seq) return;
   const rows = items.filter(x => x.a).sort((a, b) => (b.u.unread - a.u.unread) || (b.a.at - a.a.at));
   v.innerHTML = rows.length ? `<div class="sl">${rows.map(({ u, a, open }) => `<a class="sc${u.unread ? " att" : ""}" href="#s/${esc(u.id)}/ahwaal"><div class="t"><strong>${esc(sName(u))}</strong><span>${esc(dayName(dk(new Date(a.at)), L()))}</span></div><div class="txt" style="max-height:4.2em;overflow:hidden">${esc(a.text)}</div>${u.unread ? `<span class="tag">${t("newAhwaal")}</span> ` : ""}${open ? `<span class="tag blue">${nfmt(open)} ${t("noReply")}</span>` : ""}</a>`).join("")}</div>` : `<p class="empty">${t("noLetters")}</p>`;
 }
 async function vSaalik(uid, tab) {
+  const my = ++A.seq;
   let u = A.sCache[uid];
   if (!u) { await loadSaaliks(true); u = A.sCache[uid]; }
+  if (my !== A.seq) return;
   if (!u) { shell(t("tSaaliks"), `<p class="empty">—</p>`, { back: "#saaliks", tab: "saaliks" }); return; }
   if (u.guide === undefined) u.guide = await A.be.get(`users/${uid}/guide/main`).catch(() => null);
+  if (my !== A.seq) return;
   const c = u.guide?.cur ?? u.p?.cur ?? 0;
   const tabs = [["taaruf", "sTaaruf"], ["ahwaal", "sAhwaal"], ["kai", "sKai"], ["report", "sReport"], ["guide", "sGuide"]];
   const v = shell(sName(u), `<div class="card"><div class="t"><strong>${esc(sn(c, L()))}</strong>${sabaqSince(u) ? ` <span class="hint">· ${esc(sabaqSince(u))} ${t("onSabaq")}</span>` : ""}</div><div class="hint">${t("lastEntry")}: ${esc(lastTxt(u))}</div></div>
@@ -482,6 +516,7 @@ async function vSaalik(uid, tab) {
       <div class="card sec"><h2 class="h2">${t("history")}</h2>${(u.guide?.history || []).length ? `<ul>${[...u.guide.history].reverse().map(h => `<li><b>${esc(sn(h.s, L()))}</b> · ${esc(dayName(h.date, L()))}${h.note ? "<br><span class='hint'>" + esc(h.note) + "</span>" : ""}</li>`).join("")}</ul>` : `<p class="hint">—</p>`}</div>`;
   } else if (tab === "ahwaal") {
     const ls = (await A.be.list(`users/${uid}/ahwaal`).catch(() => [])).sort((a, b) => b.at - a.at);
+    if (my !== A.seq) return;
     if (u.unread) { A.seen[uid] = Date.now(); u.unread = false; save(`shaikhs/${uidMe()}/private/seen`, { [uid]: A.seen[uid] }, true, true); }
     sb.innerHTML = ls.length ? ls.map(a => `<div class="letter">${letterHtml(a).replace(/^<div class="letter">|<\/div>$/g, "")}
       <label class="f"><span>${t("writeReply")}</span><textarea data-rid="${esc(a.id)}">${esc(a.reply || "")}</textarea></label><button class="btn sm pri" data-send="${esc(a.id)}" style="margin-top:6px">${t("sendReply")}</button></div>`).join("") : `<p class="empty">${t("noLetters")}</p>`;
@@ -490,6 +525,7 @@ async function vSaalik(uid, tab) {
     const from = addD(today(), -29);
     const ds = await A.be.list(`users/${uid}/days`, { gte: from }).catch(() => []);
     const cms = await A.be.list(`users/${uid}/comments`, { gte: from }).catch(() => []); const cm = Object.fromEntries(cms.map(x => [x.id, x.text]));
+    if (my !== A.seq) return;
     const rows = ds.filter(x => x.kai || x.muh).sort((a, b) => a.id < b.id ? 1 : -1);
     const sf = (A.myShaikh?.sifat || {})[c];
     sb.innerHTML = (sf ? `<div class="sifat"><b>${t("sifatOf")} ${esc(sn(c, L()))}:</b> ${esc(sf)}</div>` : "") + (rows.length ? rows.map(x => `<div class="letter"><div class="lb">${esc(dayName(x.id, L()))}</div>${x.kai ? `<p><span class="lb">${t("kaiH")}:</span> ${esc(x.kai)}</p>` : ""}${x.muh ? `<p><span class="lb">${t("muhH")}:</span> ${esc(x.muh)}</p>` : ""}

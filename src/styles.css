@@ -1,24 +1,26 @@
 /* Neeli white: white with a 5% neel blue tint, clear blue ink and rules */
-:root{color-scheme:light;--bg:#f4f6fc;--card:#ffffff;--ink:#0f1b33;--mute:#5a6784;--line:#dbe5f8;--lap:#1c5bc8;--sky:#4c8dff;--tint:#eaeef8;--red:#c23b22;--ok:#1c7c4a}
+:root{--sat:var(--safe-area-inset-top,env(safe-area-inset-top,0px));--sab:var(--safe-area-inset-bottom,env(safe-area-inset-bottom,0px));--sal:var(--safe-area-inset-left,env(safe-area-inset-left,0px));--sar:var(--safe-area-inset-right,env(safe-area-inset-right,0px));color-scheme:light;--bg:#f4f6fc;--card:#ffffff;--ink:#0f1b33;--mute:#5a6784;--line:#dbe5f8;--lap:#1c5bc8;--sky:#4c8dff;--tint:#eaeef8;--red:#c23b22;--ok:#1c7c4a}
 *{box-sizing:border-box;min-width:0}
 html,body{margin:0;height:100%}
 body{background:var(--bg);color:var(--ink);font:16px/1.55 "Hanken Grotesk",system-ui,sans-serif;overflow-x:clip;-webkit-tap-highlight-color:transparent}
 [dir=rtl] body,[dir=rtl] input,[dir=rtl] textarea,[dir=rtl] select,[dir=rtl] button{font-family:"Noto Nastaliq Urdu","Hanken Grotesk",serif;line-height:2.1}
 button,input,select,textarea{font:inherit;font-size:16px;color:inherit}
+button,a,label,select,summary,input[type=checkbox]{touch-action:manipulation}
+[dir=auto],input[type=text],textarea{unicode-bidi:plaintext;text-align:start}
 h1,h2,h3,h4{margin:0;font-weight:700;line-height:1.35}
 .wrap{max-width:860px;margin:0 auto;padding:0 16px}
-#app{min-height:100%;padding-bottom:calc(76px + env(safe-area-inset-bottom,0px))}
+#app{padding-inline:var(--sal) var(--sar);min-height:100%;padding-bottom:calc(76px + var(--sab))}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
 
 /* header and tabs */
-.top{background:var(--card);border-bottom:3px solid var(--lap);padding-top:env(safe-area-inset-top,0px);position:sticky;top:0;z-index:6}
+.top{background:var(--card);border-bottom:3px solid var(--lap);padding-top:var(--sat);position:sticky;top:0;z-index:15}
 .top .wrap{display:flex;align-items:center;gap:10px;min-height:58px;padding-block:6px}
 .top h1{font-size:19px;color:var(--lap);flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .top .back{border:0;background:none;color:var(--lap);font-size:24px;width:40px;height:40px;cursor:pointer}
 .lang{display:flex;border:1px solid var(--line);border-radius:999px;overflow:hidden;flex:none}
 .lang button{background:none;border:0;color:var(--lap);padding:2px 12px;min-height:38px;cursor:pointer;font-size:14px}
 .lang button[aria-pressed=true]{background:var(--lap);color:#fff}
-nav.tabs{position:fixed;inset-inline:0;bottom:0;z-index:6;background:var(--card);border-top:1px solid var(--line);display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);padding-bottom:env(safe-area-inset-bottom,0px)}
+nav.tabs{position:fixed;inset-inline:0;bottom:0;z-index:15;background:var(--card);border-top:1px solid var(--line);display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);padding-bottom:var(--sab)}
 nav.tabs a{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:0;min-height:62px;text-decoration:none;color:var(--mute);font-size:13px;position:relative}
 nav.tabs a svg{width:22px;height:22px}
 nav.tabs a[aria-current=page]{color:var(--lap);font-weight:700}
@@ -45,7 +47,7 @@ label.f>span{display:block;font-size:14px;color:var(--mute)}
 .banner{background:var(--lap);color:#fff;border-radius:12px;padding:10px 14px;margin-top:12px}
 .banner b{display:block;font-size:13px;opacity:.85}
 .row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
-.toast{position:fixed;inset-inline:0;bottom:calc(72px + env(safe-area-inset-bottom,0px));display:flex;justify-content:center;pointer-events:none;z-index:9}
+.toast{position:fixed;inset-inline:0;bottom:calc(72px + var(--sab));display:flex;justify-content:center;pointer-events:none;z-index:9}
 .toast span{background:var(--ink);color:#fff;border-radius:999px;padding:4px 14px;font-size:13px;opacity:0;transition:opacity .2s}
 .toast span.on{opacity:.9}
 .empty{color:var(--mute);text-align:center;padding:24px 0}
@@ -79,7 +81,7 @@ label.f>span{display:block;font-size:14px;color:var(--mute)}
 .sifat b{color:var(--lap)}
 
 /* tasbeeh overlay */
-.tb{position:fixed;inset:0;z-index:20;background:var(--bg);display:flex;flex-direction:column;align-items:center;justify-content:space-between;padding:calc(20px + env(safe-area-inset-top,0px)) 16px calc(24px + env(safe-area-inset-bottom,0px))}
+.tb{position:fixed;inset:0;z-index:20;background:var(--bg);display:flex;flex-direction:column;align-items:center;justify-content:space-between;padding:calc(20px + var(--sat)) 16px calc(24px + var(--sab))}
 .tb h2{color:var(--lap);font-size:22px;text-align:center}
 .tb .big{width:min(78vw,340px);aspect-ratio:1;border-radius:50%;border:0;background:var(--card);box-shadow:0 0 0 10px var(--tint),0 0 0 12px var(--line);display:flex;flex-direction:column;align-items:center;justify-content:center;cursor:pointer;touch-action:manipulation;user-select:none}
 .tb .big b{font:700 clamp(64px,22vw,96px)/1 "Hanken Grotesk";color:var(--lap);font-variant-numeric:tabular-nums}
@@ -148,3 +150,13 @@ details.sf summary{cursor:pointer;min-height:40px;display:flex;align-items:cente
 .signin{min-height:100vh;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;padding:24px;text-align:center}
 .signin h1{color:var(--lap);font-size:28px}
 .signin .star{width:96px;height:96px}
+
+/* loading */
+.loading{min-height:100vh;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;color:var(--mute)}
+.spin{width:36px;height:36px;border-radius:50%;border:4px solid var(--line);border-top-color:var(--lap);animation:spin 0.9s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+.btn .spin{width:18px;height:18px;border-width:3px;display:inline-block;vertical-align:middle;margin-inline-end:8px}
+
+/* each piece of written text takes its own direction: Urdu right-to-left, English left-to-right */
+.letter .txt,.letter .rep,.letter pre,.kv dd,.sum p,.sum li,.banner,.sifat,.note,.sc .txt,.sc strong,.top h1,.ck span,.lb+*{unicode-bidi:plaintext}
+.letter .txt,.letter .rep,.letter pre,.kv dd,.sum p,.banner,.sifat,.sc .txt{text-align:start}
