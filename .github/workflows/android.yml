@@ -24,6 +24,9 @@ jobs:
           distribution: temurin
           java-version: '21'
 
+      # keep downloaded Android/Gradle components between builds
+      - uses: gradle/actions/setup-gradle@v4
+
       - name: Install
         run: npm ci
 
@@ -44,7 +47,12 @@ jobs:
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
         run: |
           chmod +x gradlew
-          ./gradlew assembleRelease --no-daemon
+          # a public download server sometimes refuses with "Too Many Requests"; wait and try again
+          for i in 1 2 3; do
+            ./gradlew assembleRelease --no-daemon && exit 0
+            echo "Build attempt $i failed; waiting before retrying"; sleep $((i * 90))
+          done
+          exit 1
 
       - name: Name the APK
         run: cp android/app/build/outputs/apk/release/app-release.apk "Naqshbandiya-Sulook-Diary-${{ github.run_number }}.apk"
