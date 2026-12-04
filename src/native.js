@@ -134,11 +134,10 @@ export async function savePdf(blob, filename) {
     return { where: null, uri: w.uri };
   }
 }
-export async function sharePdf(uri, filename) {
-  if (!isNative || !uri) return;
-  const sh = await P("share");
-  return sh.share({ title: filename, files: [uri], dialogTitle: filename });
-}
+import { registerPlugin } from "@capacitor/core";
+const PdfShare = registerPlugin("PdfShare");
+export async function sharePdf(uri, filename) { if (isNative && uri) return PdfShare.share({ url: uri, title: filename }); }
+export async function openPdf(uri, filename) { if (isNative && uri) return PdfShare.open({ url: uri, title: filename }); }
 
 /* Android back button */
 export async function onBack(fn) { if (!isNative) return; try { const a = await P("app"); a.addListener("backButton", fn); } catch (e) {} }
