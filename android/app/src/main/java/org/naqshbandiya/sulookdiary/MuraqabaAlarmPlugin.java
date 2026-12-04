@@ -1,0 +1,123 @@
+package org.naqshbandiya.sulookdiary;
+
+import android.app.AlarmManager;
+import android.app.PendingIntent;
+import android.content.Context;
+import android.content.Intent;
+import android.content.SharedPreferences;
+import android.net.Uri;
+import android.os.Build;
+import android.provider.Settings;
+import androidx.core.content.ContextCompat;
+import com.getcapacitor.JSArray;
+import com.getcapacitor.JSObject;
+import com.getcapacitor.Plugin;
+import com.getcapacitor.PluginCall;
+import com.getcapacitor.PluginMethod;
+import com.getcapacitor.annotation.CapacitorPlugin;
+import org.json.JSONObject;
+
+/** Schedules the end-of-sabaq announcements as exact alarms that work with the screen locked. */
+@CapacitorPlugin(name = "MuraqabaAlarm")
+public class MuraqabaAlarmPlugin extends Plugin {
+    private static final int BASE = 7000, MAX = 40;
+
+    private PendingIntent pending(int i, Intent extras, int flag) {
+        Intent it = new Intent(getContext(), AnnounceReceiver.class);
+        it.setAction("org.naqshbandiya.sulookdiary.ANNOUNCE." + i);
+        if (extras != null && extras.getExtras() != null) it.putExtras(extras.getExtras());
+        return PendingIntent.getBroadcast(getContext(), BASE + i, it, flag | PendingIntent.FLAG_IMMUTABLE);
+    }
+
+    private void cancelAll() {
+        AlarmManager am = (AlarmManager) getContext().getSystemService(Context.ALARM_SERVICE);
+        for (int i = 0; i < MAX; i++) {
+            PendingIntent pi = pending(i, null, PendingIntent.FLAG_NO_CREATE);
+            if (pi != null) { am.cancel(pi); pi.cancel(); }
+        }
+    }
+
+    private boolean exactAllowed(AlarmManager am) {
+        return Build.VERSION.SDK_INT < 31 || am.canScheduleExactAlarms();
+    }
+
+    @PluginMethod
+    public void schedule(PluginCall call) {
+        try {
+            cancelAll();
+            JSArray items = call.getArray("items");
+            String mode = call.getString("mode", "ur");
+            AlarmManager am = (AlarmManager) getContext().getSystemService(Context.ALARM_SERVICE);
+            Intent launch = getContext().getPackageManager().getLaunchIntentForPackage(getContext().getPackageName());
+            PendingIntent show = launch == null ? null : PendingIntent.getActivity(getContext(), 1, launch, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
+            int n = Math.min(items.length(), MAX);
+            for (int i = 0; i < n; i++) {
+                JSONObject o = items.getJSONObject(i);
+                Intent x = new Intent();
+                x.putExtra("ur", o.optString("ur", ""));
+                x.putExtra("hi", o.optString("hi", ""));
+                x.putExtra("en", o.optString("en", ""));
+                x.putExtra("title", o.optString("title", ""));
+                x.putExtra("mode", mode);
+                PendingIntent pi = pending(i, x, PendingIntent.FLAG_UPDATE_CURRENT);
+                long at = o.getLong("at");
+                if (exactAllowed(am) && show != null) am.setAlarmClock(new AlarmManager.AlarmClockInfo(at, show), pi);
+                else if (exactAllowed(am)) am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pi);
+                else am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pi);
+            }
+            JSObject r = new JSObject();
+            r.put("exact", exactAllowed(am));
+            call.resolve(r);
+        } catch (Exception e) {
+            call.reject(e.getClass().getSimpleName() + ": " + e.getMessage());
+        }
+    }
+
+    @PluginMethod
+    public void cancel(PluginCall call) {
+        try { cancelAll(); call.resolve(); } catch (Exception e) { call.reject(e.getMessage()); }
+    }
+
+    /** Plays the same bell and announcement now, for the test button. */
+    @PluginMethod
+    public void test(PluginCall call) {
+        try {
+            Intent svc = new Intent(getContext(), AnnounceService.class);
+            svc.putExtra("ur", call.getString("ur", ""));
+            svc.putExtra("hi", call.getString("hi", ""));
+            svc.putExtra("en", call.getString("en", ""));
+            svc.putExtra("title", call.getString("title", ""));
+            svc.putExtra("mode", call.getString("mode", "ur"));
+            ContextCompat.startForegroundService(getContext(), svc);
+            call.resolve();
+        } catch (Exception e) {
+            call.reject(e.getClass().getSimpleName() + ": " + e.getMessage());
+        }
+    }
+
+    @PluginMethod
+    public void status(PluginCall call) {
+        SharedPreferences p = getContext().getSharedPreferences(AnnounceService.PREFS, Context.MODE_PRIVATE);
+        AlarmManager am = (AlarmManager) getContext().getSystemService(Context.ALARM_SERVICE);
+        JSObject r = new JSObject();
+        r.put("voice", p.getString("lastVoice", ""));
+        r.put("error", p.getString("lastError", ""));
+        r.put("at", p.getLong("lastAt", 0));
+        r.put("exact", exactAllowed(am));
+        call.resolve(r);
+    }
+
+    @PluginMethod
+    public void openExactSettings(PluginCall call) {
+        try {
+            if (Build.VERSION.SDK_INT >= 31) {
+                Intent i = new Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM, Uri.parse("package:" + getContext().getPackageName()));
+                i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                getContext().startActivity(i);
+            }
+            call.resolve();
+        } catch (Exception e) {
+            call.reject(e.getMessage());
+        }
+    }
+}

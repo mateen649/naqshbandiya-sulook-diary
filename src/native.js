@@ -87,20 +87,41 @@ async function ln() {
 }
 export async function exactAlarmOk() {
   if (!isNative) return true;
-  try { const l = await P("ln"); const r = await l.checkExactNotificationSetting(); return r.exact_alarm === "granted"; } catch (e) { return true; }
+  try { const r = await Alarm.status(); return r.exact !== false; } catch (e) { return true; }
 }
-export async function askExactAlarm() { if (!isNative) return; try { const l = await P("ln"); await l.changeExactNotificationSetting(); } catch (e) {} }
+export async function askExactAlarm() { if (!isNative) return; try { await Alarm.openExactSettings(); } catch (e) {} }
 
+// End-of-sabaq bell and voice run natively (exact alarm + short foreground service),
+// so they work with the screen locked and on the alarm volume.
+import { registerPlugin as regPlugin } from "@capacitor/core";
+const Alarm = regPlugin("MuraqabaAlarm");
 const MUR_IDS = Array.from({ length: 40 }, (_, i) => 1001 + i);
-// items: [{at: ms, title, body}]
-export async function scheduleSegments(items) {
+// items: [{at, title, ur, hi, en}], mode: "ur" | "en" | "off"
+export async function scheduleSegments(items, mode) {
   if (!isNative) return;
-  try {
-    const l = await ln(); await cancelSegments();
-    await l.schedule({ notifications: items.slice(0, 40).map((x, i) => ({ id: MUR_IDS[i], title: x.title, body: x.body, channelId: "muraqaba", sound: "bell.wav", smallIcon: "ic_stat_notify", schedule: { at: new Date(x.at), allowWhileIdle: true } })) });
-  } catch (e) {}
+  try { await ln(); } catch (e) {}
+  try { await Alarm.schedule({ items: items.slice(0, 40), mode }); }
+  catch (e) {
+    lastErr = String(e && (e.message || e));
+    try { const l = await ln(); await l.schedule({ notifications: items.slice(0, 40).map((x, i) => ({ id: MUR_IDS[i], title: x.title, body: x.en, channelId: "muraqaba", sound: "bell.wav", smallIcon: "ic_stat_notify", schedule: { at: new Date(x.at), allowWhileIdle: true } })) }); } catch (x) {}
+  }
 }
-export async function cancelSegments() { if (!isNative) return; try { const l = await P("ln"); await l.cancel({ notifications: MUR_IDS.map(id => ({ id })) }); } catch (e) {} }
+export async function cancelSegments() {
+  if (!isNative) return;
+  try { await Alarm.cancel(); } catch (e) {}
+  try { const l = await P("ln"); await l.cancel({ notifications: MUR_IDS.map(id => ({ id })) }); } catch (e) {}
+}
+// plays the real end-of-sabaq announcement now and reports the voice used
+export async function testAnnounce(item, mode) {
+  await Alarm.test({ ...item, mode });
+  const t0 = Date.now();
+  for (let i = 0; i < 24; i++) {
+    await new Promise(r => setTimeout(r, 750));
+    const st = await Alarm.status().catch(() => null);
+    if (st && st.at >= t0 - 1000 && (st.voice || st.error)) return st;
+  }
+  return await Alarm.status().catch(() => ({ voice: "", error: "no answer from the phone" }));
+}
 
 // rem: {m:"05:30"|"", e:"17:30"|"", k:"09:00"|""}, texts by key
 export async function setReminders(rem, texts) {

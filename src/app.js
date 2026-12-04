@@ -235,6 +235,8 @@ async function logMinutes(s, ms) {
 }
 const annMode = () => { const a = A.me?.p?.ann; return a === "en" || a === "off" ? a : "ur"; };
 const urLine = s => "مراقبہ " + SPOKEN[s][0] + " کا وقت ختم ہو چکا ہے";
+const hiLine = s => "मुराक़बा " + SPOKEN[s][1] + " का वक़्त ख़त्म हो चुका है";
+const enLine = s => "The time for muraqaba of " + sn(s, "en") + " has ended";
 async function announce(s) {
   const mode = annMode(); if (mode === "off") return "off";
   const en = { lang: "en-US", text: "The time for muraqaba of " + sn(s, "en") + " has ended" };
@@ -247,9 +249,9 @@ function scheduleRest() {
   for (let k = run.i; k < run.plan.length; k++) {
     if (k > run.i) at += segMs(k);
     const s = run.plan[k].s, last = k === run.plan.length - 1;
-    items.push({ at, title: urLine(s), body: sn(s, "en") + (last ? " · مراقبہ مکمل" : "") });
+    items.push({ at, title: urLine(s), ur: urLine(s), hi: hiLine(s), en: enLine(s) });
   }
-  N.scheduleSegments(items);
+  N.scheduleSegments(items, annMode());
 }
 function step() {
   if (run.pre) { if (Date.now() >= run.pre) { run.pre = 0; run.t0 = Date.now(); N.bell(1); scheduleRest(); persistRun(); } drawDial(); return; }
@@ -258,7 +260,7 @@ function step() {
   while (run.on && over >= 0) {
     const k = run.i, s = run.plan[k].s, last = k >= run.plan.length - 1;
     logMinutes(s, segMs(k));
-    if (!rang) { rang = true; N.bell(1); setTimeout(() => announce(s), 2600); }
+    if (!rang) { rang = true; if (!N.isNative) { N.bell(1); setTimeout(() => announce(s), 2600); } }
     if (last) { finish(true); return; }
     run.i++; run.acc = over; run.t0 = Date.now(); over = elapsed() - segMs(run.i);
   }
@@ -329,9 +331,11 @@ function vTimer() {
     box.querySelector("#bAlarm").onclick = async () => { await N.askExactAlarm(); setTimeout(() => { if (location.hash === "#timer") vTimer(); }, 1500); };
   });
   v.querySelector("#bTest").onclick = async () => {
-    const m = v.querySelector("#vMsg"); m.textContent = t("testing"); N.primeAudio(); N.bell(1);
-    await new Promise(r => setTimeout(r, 2600));
-    const used = await announce(cur()), info = N.voiceInfo(), U = A.lang === "ur";
+    const m = v.querySelector("#vMsg"); m.textContent = t("testing");
+    let used, info;
+    if (N.isNative) { const s = cur(); const st = await N.testAnnounce({ title: urLine(s), ur: urLine(s), hi: hiLine(s), en: enLine(s) }, annMode()).catch(e => ({ voice: "", error: String(e && (e.message || e)) })); used = annMode() === "off" ? "off" : st.voice ? (st.voice === "ur" ? "ur-PK" : st.voice) : null; info = st; }
+    else { N.primeAudio(); N.bell(1); await new Promise(r => setTimeout(r, 2600)); used = await announce(cur()); info = N.voiceInfo(); }
+    const U = A.lang === "ur";
     if (used === "off") { m.textContent = ""; return; }
     if (!used) {
       m.innerHTML = esc(U ? "آواز نہیں چل سکی۔ فون کی آواز (میڈیا والیوم) بڑھائیں، پھر نیچے سے اردو آواز انسٹال کریں۔" : "No voice could play. Turn up the phone's media volume, then install the Urdu voice below.") + `<br><small>${esc(info.error)}</small><br><button class="btn sm" id="bInst">${U ? "آواز انسٹال کریں" : "Install voice"}</button>`;
