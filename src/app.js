@@ -356,7 +356,7 @@ async function reportInto(box, who) {
   const n = nfmt;
   box.querySelector("#rbody").innerHTML = `<div class="kps">${[[n(r.j) + "/" + n(r.N), t("kNamaz")], [n(r.q), t("kQaza"), r.q > 0], [n(r.azPct) + "%", t("kAzkar")], [n(r.hrs), t("kMur")], [n(r.qd) + "/" + n(r.cd), t("kQuran")]].map(([v, l, bad]) => `<div class="kp"><b class="${bad ? "bad" : ""}">${esc(v)}</b><span>${esc(l)}</span></div>`).join("")}</div>
     <div class="sum">${secs.map(sec => { let h = `<h3>${esc(sec.h)}</h3>`, ul = false; sec.items.forEach(x => { if (x.k === "li" && !ul) { h += "<ul>"; ul = true; } if (x.k !== "li" && ul) { h += "</ul>"; ul = false; } h += x.k === "li" ? `<li>${esc(x.t)}</li>` : x.k === "day" ? `<h4>${esc(x.t)}</h4>` : x.k === "lab" ? `<p><span class="lb">${esc(x.l)}:</span> ${esc(x.t)}</p>` : `<p>${esc(x.t)}</p>`; }); return h + (ul ? "</ul>" : ""); }).join("")}</div>
-    <div class="row" style="margin-top:14px"><button class="btn pri" id="bPdf">${t("pdf")}</button><span class="hint" id="pdfMsg"></span></div>`;
+    <div class="row" style="margin-top:14px"><button class="btn pri" id="bPdf">${t("pdf")}</button><span id="pdfShareBox"></span></div><p class="hint" id="pdfMsg" style="overflow-wrap:anywhere"></p>`;
   box.querySelector("#bPdf").onclick = async () => {
     const msg = box.querySelector("#pdfMsg"), btn = box.querySelector("#bPdf"); msg.textContent = t("pdfDraw"); btn.disabled = true;
     try {
@@ -364,9 +364,15 @@ async function reportInto(box, who) {
       const blob = await Promise.race([drawPdf({ per: A.per, anchor: A.anchor, name: who.name, age: who.age, shaikh: who.shaikhName, bait: who.bait, cur: who.cur, r: rUr, secs: summary(rUr, "ur", who.cur, who.sifat), hadj: A.me?.p?.hadj }),
         new Promise((_, rej) => setTimeout(() => rej(new Error("Preparing pages timed out")), 60000))]);
       const { start, n: cnt } = range(A.per, A.anchor);
-      const fname = `Sulook report ${start} to ${addD(start, cnt - 1)}.pdf`;
-      const r = await N.savePdf(blob, fname, st => { msg.textContent = st === "save" ? t("pdfSave") : t("pdfShare"); });
-      msg.textContent = r.savedTo ? t("pdfSaved") + " " + r.savedTo : r.cancelled ? "" : t("pdfOk");
+      const fname = `Sulook-report_${start}_to_${addD(start, cnt - 1)}.pdf`;
+      msg.textContent = t("pdfSave");
+      const r = await N.savePdf(blob, fname);
+      msg.textContent = r.where ? t("pdfSaved") + " " + r.where : t("pdfOk");
+      if (N.isNative && r.uri) {
+        const sb = document.createElement("button"); sb.className = "btn"; sb.textContent = A.lang === "ur" ? "شیئر کریں (واٹس ایپ وغیرہ)" : "Share (WhatsApp etc.)";
+        sb.onclick = () => { N.sharePdf(r.uri, fname).catch(e => { if (!/cancel/i.test(String(e && (e.message || e)))) msg.textContent = t("pdfErr") + " (" + String(e && (e.message || e)).slice(0, 100) + ")"; }); };
+        box.querySelector("#pdfShareBox").replaceChildren(sb);
+      }
     } catch (e) { console.error(e); msg.textContent = t("pdfErr") + " (" + String((e && (e.message || e)) || "").slice(0, 120) + ")"; }
     btn.disabled = false;
   };

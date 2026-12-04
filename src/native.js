@@ -117,25 +117,27 @@ export async function tap(strong) {
   } catch (e) {}
 }
 
-/* save + share a PDF; onStage reports progress */
+/* PDF: save first (Documents/Sulook Diary, or app storage if that fails), share separately */
 const within = (p, ms, what) => Promise.race([p, new Promise((_, rej) => setTimeout(() => rej(new Error(what + " timed out")), ms))]);
-export async function savePdf(blob, filename, onStage = () => {}) {
-  if (isNative) {
-    const { Filesystem, Directory } = await P("fsys");
-    onStage("save");
-    const b64 = await within(new Promise((r, j) => { const fr = new FileReader(); fr.onload = () => r(String(fr.result).split(",")[1]); fr.onerror = () => j(new Error("read failed")); fr.readAsDataURL(blob); }), 20000, "Reading PDF");
-    const w = await within(Filesystem.writeFile({ path: filename, data: b64, directory: Directory.Cache }), 20000, "Saving PDF");
-    onStage("share");
-    const sh = await P("share");
-    try { await sh.share({ title: filename, url: w.uri, dialogTitle: filename }); return { shared: true }; }
-    catch (e) {
-      if (/cancel/i.test(String(e && (e.message || e)))) return { cancelled: true };
-      const d = await within(Filesystem.writeFile({ path: filename, data: b64, directory: Directory.Documents, recursive: true }), 20000, "Saving to Documents");
-      return { savedTo: "Documents/" + filename, uri: d.uri };
-    }
+export async function savePdf(blob, filename) {
+  if (!isNative) {
+    const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = filename; document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 2000);
+    return { where: "Downloads/" + filename, uri: null };
   }
-  const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = filename; document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 2000);
-  return { shared: true };
+  const { Filesystem, Directory } = await P("fsys");
+  const b64 = await within(new Promise((r, j) => { const fr = new FileReader(); fr.onload = () => r(String(fr.result).split(",")[1]); fr.onerror = () => j(new Error("read failed")); fr.readAsDataURL(blob); }), 20000, "Reading PDF");
+  try {
+    const w = await within(Filesystem.writeFile({ path: "Sulook Diary/" + filename, data: b64, directory: Directory.Documents, recursive: true }), 20000, "Saving PDF");
+    return { where: "Documents/Sulook Diary/" + filename, uri: w.uri };
+  } catch (e) {
+    const w = await within(Filesystem.writeFile({ path: filename, data: b64, directory: Directory.Cache }), 20000, "Saving PDF");
+    return { where: null, uri: w.uri };
+  }
+}
+export async function sharePdf(uri, filename) {
+  if (!isNative || !uri) return;
+  const sh = await P("share");
+  return sh.share({ title: filename, files: [uri], dialogTitle: filename });
 }
 
 /* Android back button */
