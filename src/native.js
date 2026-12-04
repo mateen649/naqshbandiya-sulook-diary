@@ -30,22 +30,27 @@ export function bell(times = 1) {
   for (let i = 0; i < times; i++) setTimeout(() => { try { const a = bellEl.cloneNode(); a.play().catch(() => {}); } catch (e) {} }, i * 1700);
 }
 
-/* voice */
-let urOk = null;
-export async function urduVoice() {
-  if (urOk !== null) return urOk;
+/* voice: Urdu if the phone has it, otherwise the Hindi voice (reads Urdu clearly), otherwise English */
+let voiceLang = null;
+export async function voiceFor() {
+  if (voiceLang) return voiceLang;
   try {
-    if (isNative) { const t = await P("tts"); const r = await t.isLanguageSupported({ lang: "ur-PK" }); urOk = !!r.supported; }
-    else { const v = speechSynthesis.getVoices(); urOk = v.some(x => x.lang.toLowerCase().startsWith("ur")); }
-  } catch (e) { urOk = false; }
-  return urOk;
+    if (isNative) {
+      const t = await P("tts");
+      for (const l of ["ur-PK", "ur-IN", "ur", "hi-IN"]) { const r = await t.isLanguageSupported({ lang: l }); if (r && r.supported) { voiceLang = l; break; } }
+    } else {
+      const vs = speechSynthesis.getVoices(); const v = vs.find(x => /^ur/i.test(x.lang)) || vs.find(x => /^hi/i.test(x.lang)); if (v) voiceLang = v.lang;
+    }
+  } catch (e) {}
+  return voiceLang || (voiceLang = "en-US");
 }
 export async function speak(text, lang) {
   try {
-    if (isNative) { const t = await P("tts"); await t.speak({ text, lang: lang === "ur" ? "ur-PK" : "en-US", rate: 0.9, volume: 1, category: "playback" }); return true; }
+    if (isNative) { const t = await P("tts"); await t.speak({ text, lang, rate: 0.85, volume: 1, category: "playback", queueStrategy: 0 }); return true; }
     return await new Promise(res => {
-      const u = new SpeechSynthesisUtterance(text); const v = speechSynthesis.getVoices().find(x => x.lang.toLowerCase().startsWith(lang));
-      if (v) u.voice = v; u.lang = lang === "ur" ? "ur-PK" : "en-US"; u.rate = .9; u.onend = () => res(true); u.onerror = () => res(false); speechSynthesis.speak(u);
+      speechSynthesis.cancel();
+      const u = new SpeechSynthesisUtterance(text); const v = speechSynthesis.getVoices().find(x => x.lang.toLowerCase().replace("_", "-").startsWith(lang.slice(0, 2).toLowerCase()));
+      if (v) u.voice = v; u.lang = lang; u.rate = .85; u.onend = () => res(true); u.onerror = () => res(false); speechSynthesis.speak(u);
     });
   } catch (e) { return false; }
 }
@@ -112,17 +117,25 @@ export async function tap(strong) {
   } catch (e) {}
 }
 
-/* save + share a PDF */
-export async function savePdf(blob, filename) {
+/* save + share a PDF; onStage reports progress */
+const within = (p, ms, what) => Promise.race([p, new Promise((_, rej) => setTimeout(() => rej(new Error(what + " timed out")), ms))]);
+export async function savePdf(blob, filename, onStage = () => {}) {
   if (isNative) {
     const { Filesystem, Directory } = await P("fsys");
-    const b64 = await new Promise(r => { const fr = new FileReader(); fr.onload = () => r(String(fr.result).split(",")[1]); fr.readAsDataURL(blob); });
-    const w = await Filesystem.writeFile({ path: filename, data: b64, directory: Directory.Cache });
+    onStage("save");
+    const b64 = await within(new Promise((r, j) => { const fr = new FileReader(); fr.onload = () => r(String(fr.result).split(",")[1]); fr.onerror = () => j(new Error("read failed")); fr.readAsDataURL(blob); }), 20000, "Reading PDF");
+    const w = await within(Filesystem.writeFile({ path: filename, data: b64, directory: Directory.Cache }), 20000, "Saving PDF");
+    onStage("share");
     const sh = await P("share");
-    await sh.share({ title: filename, url: w.uri, dialogTitle: filename });
-    return;
+    try { await sh.share({ title: filename, url: w.uri, dialogTitle: filename }); return { shared: true }; }
+    catch (e) {
+      if (/cancel/i.test(String(e && (e.message || e)))) return { cancelled: true };
+      const d = await within(Filesystem.writeFile({ path: filename, data: b64, directory: Directory.Documents, recursive: true }), 20000, "Saving to Documents");
+      return { savedTo: "Documents/" + filename, uri: d.uri };
+    }
   }
   const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = filename; document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 2000);
+  return { shared: true };
 }
 
 /* Android back button */

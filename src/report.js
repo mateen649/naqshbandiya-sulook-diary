@@ -29,7 +29,7 @@ const pct = (a, b) => b ? Math.round(a / b * 100) : 0;
 export function periodData(per, anchor, days, extra = []) {
   const { start, n } = range(per, anchor), t = today();
   const ks = [...Array(n)].map((_, i) => addD(start, i)), cks = ks.filter(k => k <= t), cd = cks.length;
-  const items = [...CK.map(c => ({ key: c[0], en: c[1], ur: c[2] })), ...extra.map(x => ({ key: "x_" + x.id, en: x.en, ur: x.ur }))];
+  const items = [...CK.map(c => ({ key: c[0], en: c[1], ur: c[2], g: c[4] })), ...extra.map(x => ({ key: "x_" + x.id, en: x.en || x.ur, ur: x.ur || x.en, g: "x" }))];
   const r = { ks, cks, cd, j: 0, a: 0, q: 0, qBy: {}, items: items.map(x => ({ ...x, D: 0, d: 0 })), qd: 0, qAmt: [], mur: 0, md: 0, per: {}, notes: [] };
   cks.forEach(k => {
     const d = days[k] || {}, fri = pd(k).getDay() === 5, n2 = d.n || {}, c = d.c || {};
@@ -40,7 +40,8 @@ export function periodData(per, anchor, days, extra = []) {
     (d.mur || []).forEach(x => { r.per[x.s] = (r.per[x.s] || 0) + (+x.min || 0); });
     if (d.kai || d.muh) r.notes.push([k, d.kai, d.muh]);
   });
-  r.N = cd * 5; r.b = r.N - r.j - r.a - r.q; r.azD = r.items.reduce((a, x) => a + x.D, 0); r.azd = r.items.reduce((a, x) => a + x.d, 0);
+  r.N = cd * 5; r.b = r.N - r.j - r.a - r.q;
+  const az = r.items.filter(x => x.g === "z" || x.g === "x"); r.azD = az.reduce((a, x) => a + x.D, 0); r.azd = az.reduce((a, x) => a + x.d, 0);
   r.hrs = hrs(r.mur); r.azPct = pct(r.azd, r.azD);
   return r;
 }
@@ -53,17 +54,18 @@ export function summary(r, l, cur, sifat) {
   let it = [{ k: "p", t: U ? `کل ${n(r.N)} نمازوں میں سے ${n(r.j)} باجماعت اور ${n(r.a)} انفرادی ادا کی گئیں، جبکہ ${n(r.q)} قضا ہوئیں۔` : `Of ${r.N} namaz, ${r.j} were prayed with jamaat and ${r.a} alone; ${r.q} became qaza.` }];
   if (r.b) it.push({ k: "p", t: U ? `${n(r.b)} نمازوں کا اندراج نہیں کیا گیا۔` : `${r.b} were not recorded.` });
   if (r.q) it.push({ k: "p", t: (U ? "قضا نمازیں: " : "Qaza: ") + Object.entries(r.qBy).map(([k, v]) => nzName(k) + " " + n(v)).join(U ? "، " : ", ") });
-  secs.push({ h: U ? "نماز" : "Namaz", items: it });
-  it = [{ k: "p", t: U ? `کل ${n(r.azD)} معمولات میں سے ${n(r.azd)} مکمل ہوئے (${n(r.azPct)}٪)۔` : `${r.azd} of ${r.azD} items completed (${r.azPct}%).` }];
-  r.items.forEach(x => {
-    const { D, d } = x; if (!D) return; const m = D - d, fr = x.key === "kahf";
-    it.push({ k: "li", t: U ? `${x.ur}: ${n(D)} ${fr ? "جمعوں" : "دنوں"} میں سے ${n(d)} مکمل${m ? `، ${n(m)} ناغہ` : "، کوئی ناغہ نہیں"}` : `${x.en}: ${d} of ${D} ${fr ? "Fridays" : "days"}${m ? `, ${m} missed` : ", none missed"}` });
-  });
-  secs.push({ h: U ? "اذکار و معمولات" : "Azkaar and ma'mulat", items: it });
+  const itemLine = x => { const { D, d } = x, m = D - d, fr = x.key === "kahf", nf = x.g === "n";
+    return { k: "li", t: U ? `${x.ur}: ${n(D)} ${fr ? "جمعوں" : "دنوں"} میں سے ${n(d)}${nf ? " دن ادا کیے" : " مکمل"}${!nf ? (m ? `، ${n(m)} ناغہ` : "، کوئی ناغہ نہیں") : ""}` : `${x.en}: ${d} of ${D} ${fr ? "Fridays" : "days"}${nf ? "" : m ? `, ${m} missed` : ", none missed"}` }; };
+  r.items.filter(x => x.g === "n" && x.D).forEach(x => it.push(itemLine(x)));
+  secs.push({ h: U ? "نماز و نوافل" : "Namaz and nawafil", items: it });
+  it = [{ k: "p", t: U ? `کل ${n(r.azD)} اذکار میں سے ${n(r.azd)} مکمل ہوئے (${n(r.azPct)}٪)۔` : `${r.azd} of ${r.azD} azkaar completed (${r.azPct}%).` }];
+  r.items.filter(x => (x.g === "z" || x.g === "x") && x.D).forEach(x => it.push(itemLine(x)));
+  secs.push({ h: U ? "اذکار" : "Azkaar", items: it });
   const qm = r.cd - r.qd;
-  it = [{ k: "p", t: U ? `${n(r.cd)} دنوں میں سے ${n(r.qd)} دن تلاوت کی${qm ? `، ${n(qm)} دن ناغہ ہوا` : ""}۔` : `Recited on ${r.qd} of ${r.cd} days${qm ? `; ${qm} missed` : ""}.` }];
+  it = [{ k: "p", t: U ? `${n(r.cd)} دنوں میں سے ${n(r.qd)} دن قرآن کی تلاوت کی${qm ? `، ${n(qm)} دن ناغہ ہوا` : ""}۔` : `Recited Quran on ${r.qd} of ${r.cd} days${qm ? `; ${qm} missed` : ""}.` }];
+  r.items.filter(x => x.g === "t" && x.D).forEach(x => it.push(itemLine(x)));
   r.qAmt.forEach(([k, a]) => it.push({ k: "li", t: dayName(k, l) + ": " + a }));
-  secs.push({ h: U ? "تلاوتِ قرآن" : "Quran tilawat", items: it });
+  secs.push({ h: U ? "تلاوت" : "Tilawat", items: it });
   it = [{ k: "p", t: U ? `کل ${n(r.hrs)} گھنٹے (${n(r.mur)} منٹ) مراقبہ کیا، ${n(r.cd)} میں سے ${n(r.md)} دن۔ روزانہ اوسط ${n(Math.round(r.mur / r.cd))} منٹ۔` : `${r.hrs} hours (${r.mur} min) of muraqaba, on ${r.md} of ${r.cd} days. Average ${Math.round(r.mur / r.cd)} min a day.` }];
   Object.entries(r.per).sort((a, b) => b[1] - a[1]).forEach(([s, m]) => it.push({ k: "li", t: sn(+s, l) + ": " + (U ? n(m) + " منٹ" : m + " min") }));
   secs.push({ h: U ? "مراقبہ" : "Muraqaba", items: it });

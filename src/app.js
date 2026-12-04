@@ -1,4 +1,4 @@
-import { S, NZ, CK, DAYS, T, dk, pd, addD, today, ud, esc, normDay, dayHas, hijri } from "./data.js";
+import { S, NZ, CK, SPOKEN, DAYS, T, dk, pd, addD, today, ud, esc, normDay, dayHas, hijri } from "./data.js";
 import { backend, hasFirebase } from "./backend.js";
 import * as N from "./native.js";
 import { range, shift, rangeTitle, periodData, summary, summaryText, drawPdf, sn, dayName } from "./report.js";
@@ -164,21 +164,23 @@ async function vToday() {
   if (cm === undefined && A.me.shaikhId) { cm = await Promise.race([A.be.get(`users/${uid}/comments/${k}`).catch(() => null), new Promise(r => setTimeout(() => r(null), 2500))]); A.comments[k] = cm; }
   if (my !== A.seq) return;
   const fri = pd(k).getDay() === 5, mam = A.guide?.mam || {}, tgt = { dur: +mam.dur || 100, ist: +mam.ist || 100 };
-  const extra = mam.extra || [];
+  const extra = mam.extra || [], grp = g => CK.filter(c => c[4] === g && (c[0] !== "kahf" || fri || d.c.kahf));
   const lab = (en, ur) => A.lang === "ur" ? ur : en;
-  const ckRow = (key, label, tb) => {
-    const c = d.cnt[key] || 0, target = tb ? tgt[tb] : 0;
+  const ckRow = (key, label, tb, fixed) => {
+    const c = d.cnt[key] || 0, target = fixed || (tb ? tgt[tb] : 0); tb = tb || (fixed ? "x" : null);
     return `<div class="ck"><label><input type="checkbox" data-c="${key}"${d.c[key] ? " checked" : ""}><span>${esc(label)}${tb ? " " + nfmt(target) : ""}</span></label>${tb ? `<button class="cnt" data-tb="${key}" data-tg="${target}" data-lb="${esc(label)}">${c}/${target}</button>` : ""}</div>`;
   };
   const v = shell(t("appShort"), `
-    <div class="dbar"><button class="btn" id="dPrev" aria-label="Previous day"><span class="flip">‹</span></button><div class="ttl"><h2>${esc(dayName(k, L()))}${k === today() ? " · " + t("today") : ""}</h2><small>${esc(hijri(k, L()))}</small></div><button class="btn" id="dNext" aria-label="Next day"><span class="flip">›</span></button></div>
+    <div class="dbar"><button class="btn" id="dPrev" aria-label="Previous day"><span class="flip">‹</span></button><div class="ttl"><h2>${esc(dayName(k, L()))}${k === today() ? " · " + t("today") : ""}</h2><small>${esc(hijri(k, L(), A.me.p.hadj))}</small></div><button class="btn" id="dNext" aria-label="Next day"><span class="flip">›</span></button></div>
     ${A.shaikh?.notice ? `<div class="banner"><b>${t("notice")}</b>${esc(A.shaikh.notice)}</div>` : ""}
     ${cm?.text ? `<div class="note"><span class="lb">${t("shaikhNote")}:</span> ${esc(cm.text)}</div>` : ""}
     <div class="sec"><h2>${t("namazH")}</h2><div class="nz">${NZ.map(([n, en, ur]) => `<div class="nzr"><strong>${lab(en, ur)}</strong><div class="seg" role="group">${["j", "a", "q"].map(x => `<button data-n="${n}" data-v="${x}" class="${x}" aria-pressed="${d.n[n] === x}">${t(x)}</button>`).join("")}</div></div>`).join("")}</div></div>
-    <div class="sec"><h2>${t("azkarH")}</h2><div class="chk">${CK.filter(c => c[0] !== "kahf" || fri || d.c.kahf).map(([key, en, ur, tb]) => ckRow(key, lab(en, ur), tb)).join("")}</div></div>
-    ${extra.length ? `<div class="sec"><h2>${t("extraH")}</h2><div class="chk">${extra.map(x => ckRow("x_" + x.id, lab(x.en || x.ur, x.ur || x.en), null)).join("")}</div></div>` : ""}
+    <div class="sec"><h2>${t("nawafilH")}</h2><div class="chk">${grp("n").map(([key, en, ur, tb]) => ckRow(key, lab(en, ur), tb)).join("")}</div></div>
+    <div class="sec"><h2>${t("azkarH")}</h2><div class="chk">${grp("z").map(([key, en, ur, tb]) => ckRow(key, lab(en, ur), tb)).join("")}</div></div>
+    ${extra.length ? `<div class="sec"><h2>${t("extraH")}</h2><div class="chk">${extra.map(x => ckRow("x_" + x.id, lab(x.en || x.ur, x.ur || x.en), null, +x.n || 0)).join("")}</div></div>` : ""}
     <div class="sec"><h2>${t("quranH")}</h2><div class="ck"><label><input type="checkbox" id="qDone"${d.q.done ? " checked" : ""}><span>${t("quranDone")}</span></label></div>
-      <label class="f"><span>${t("quranAmt")}</span><input type="text" id="qAmt" value="${esc(d.q.amt)}"></label></div>
+      <label class="f"><span>${t("quranAmt")}</span><input type="text" id="qAmt" value="${esc(d.q.amt)}"></label>
+      <h3 class="hint" style="margin-top:12px">${t("surahsH")}</h3><div class="chk">${grp("t").map(([key, en, ur, tb]) => ckRow(key, lab(en, ur), tb)).join("")}</div></div>
     <div class="sec"><h2>${t("murH")}</h2><p class="hint">${t("murHint")}</p><div id="mur">${d.mur.map((m, i) => `<div class="mr"><select data-mi="${i}" class="ms" aria-label="Sabaq">${opts(m.s)}</select><input class="mm" data-mi="${i}" type="number" inputmode="numeric" min="0" value="${m.min}" aria-label="${t("min")}"><button class="x" data-mx="${i}" aria-label="Remove">×</button></div>`).join("")}</div><button class="btn sm" id="mAdd">${t("addRow")}</button></div>
     <div class="sec"><h2>${t("kaiH")}</h2><textarea id="kai" placeholder="${t("kaiPh")}">${esc(d.kai)}</textarea></div>
     <div class="sec"><h2>${t("muhH")}</h2><div class="sifat"><b>${t("sifatOf")} ${esc(sn(cur(), L()))}:</b> ${sifatOf(cur()) ? esc(sifatOf(cur())) : `<span class="hint">${t("noSifat")}</span>`}</div><textarea id="muh" placeholder="${t("muhPh")}">${esc(d.muh)}</textarea></div>`);
@@ -231,19 +233,23 @@ async function logMinutes(s, ms) {
   const r = d.mur.find(x => x.s === s && x.auto); if (r) r.min += m; else d.mur.push({ s, min: m, auto: true });
   saveDay(uid, k);
 }
-async function announce(s, final) {
-  const ann = A.me?.p?.ann || "both", urOk = await N.urduVoice();
-  const ur = final ? "آج کا مراقبہ مکمل ہوا" : sn(s, "ur") + " کا مراقبہ مکمل ہوا";
-  const en = final ? "Your muraqaba sitting is complete" : "Muraqaba of " + sn(s, "en") + " is complete";
-  if (ann !== "en" && urOk) await N.speak(ur, "ur");
-  if (ann !== "ur" || !urOk) await N.speak(en, "en");
+const annMode = () => { const a = A.me?.p?.ann; return a === "en" || a === "off" ? a : "ur"; };
+const urLine = s => "مراقبہ " + SPOKEN[s][0] + " کا وقت ختم ہو چکا ہے";
+async function announce(s) {
+  const mode = annMode(); if (mode === "off") return "off";
+  if (mode === "en") { await N.speak("The time for muraqaba of " + sn(s, "en") + " has ended", "en-US"); return "en-US"; }
+  const v = await N.voiceFor();
+  if (v.startsWith("ur")) await N.speak(urLine(s), v);
+  else if (v.startsWith("hi")) await N.speak("मुराक़बा " + SPOKEN[s][1] + " का वक़्त ख़त्म हो चुका है", v);
+  else await N.speak("The time for muraqaba of " + sn(s, "en") + " has ended", "en-US");
+  return v;
 }
 function scheduleRest() {
   const items = []; let at = Date.now() + (segMs(run.i) - elapsed());
   for (let k = run.i; k < run.plan.length; k++) {
     if (k > run.i) at += segMs(k);
     const s = run.plan[k].s, last = k === run.plan.length - 1;
-    items.push({ at, title: sn(s, "ur") + " — " + sn(s, "en"), body: last ? "مراقبہ مکمل ہوا · Muraqaba complete" : "سبق مکمل ہوا · Sabaq complete" });
+    items.push({ at, title: urLine(s), body: sn(s, "en") + (last ? " · مراقبہ مکمل" : "") });
   }
   N.scheduleSegments(items);
 }
@@ -254,7 +260,7 @@ function step() {
   while (run.on && over >= 0) {
     const k = run.i, s = run.plan[k].s, last = k >= run.plan.length - 1;
     logMinutes(s, segMs(k));
-    if (!rang) { rang = true; N.bell(last ? 3 : 2); setTimeout(() => announce(s, false).then(() => last && announce(s, true)), last ? 4600 : 3000); }
+    if (!rang) { rang = true; N.bell(1); setTimeout(() => announce(s), 2600); }
     if (last) { finish(true); return; }
     run.i++; run.acc = over; run.t0 = Date.now(); over = elapsed() - segMs(run.i);
   }
@@ -324,7 +330,7 @@ function vTimer() {
     box.innerHTML = `<div class="note"><b>${t("alarmPerm")}</b> — ${t("alarmHint")} <button class="btn sm" id="bAlarm">${t("alarmPerm")}</button></div>`;
     box.querySelector("#bAlarm").onclick = async () => { await N.askExactAlarm(); setTimeout(() => { if (location.hash === "#timer") vTimer(); }, 1500); };
   });
-  v.querySelector("#bTest").onclick = async () => { const m = v.querySelector("#vMsg"); m.textContent = t("testing"); N.primeAudio(); N.bell(1); await new Promise(r => setTimeout(r, 2000)); await announce(cur(), false); m.textContent = (await N.urduVoice()) ? "" : t("noVoice"); };
+  v.querySelector("#bTest").onclick = async () => { const m = v.querySelector("#vMsg"); m.textContent = t("testing"); N.primeAudio(); N.bell(1); await new Promise(r => setTimeout(r, 2600)); const used = await announce(cur()); m.textContent = used === "off" || used === "en-US" && annMode() === "en" ? "" : String(used).startsWith("ur") ? "" : String(used).startsWith("hi") ? t("hindiVoice") : t("noVoice"); };
   drawDial();
 }
 
@@ -352,14 +358,17 @@ async function reportInto(box, who) {
     <div class="sum">${secs.map(sec => { let h = `<h3>${esc(sec.h)}</h3>`, ul = false; sec.items.forEach(x => { if (x.k === "li" && !ul) { h += "<ul>"; ul = true; } if (x.k !== "li" && ul) { h += "</ul>"; ul = false; } h += x.k === "li" ? `<li>${esc(x.t)}</li>` : x.k === "day" ? `<h4>${esc(x.t)}</h4>` : x.k === "lab" ? `<p><span class="lb">${esc(x.l)}:</span> ${esc(x.t)}</p>` : `<p>${esc(x.t)}</p>`; }); return h + (ul ? "</ul>" : ""); }).join("")}</div>
     <div class="row" style="margin-top:14px"><button class="btn pri" id="bPdf">${t("pdf")}</button><span class="hint" id="pdfMsg"></span></div>`;
   box.querySelector("#bPdf").onclick = async () => {
-    const msg = box.querySelector("#pdfMsg"); msg.textContent = t("making");
+    const msg = box.querySelector("#pdfMsg"), btn = box.querySelector("#bPdf"); msg.textContent = t("pdfDraw"); btn.disabled = true;
     try {
       const rUr = periodData(A.per, A.anchor, days, extra);
-      const blob = await drawPdf({ per: A.per, anchor: A.anchor, name: who.name, age: who.age, shaikh: who.shaikhName, bait: who.bait, cur: who.cur, r: rUr, secs: summary(rUr, "ur", who.cur, who.sifat) });
+      const blob = await Promise.race([drawPdf({ per: A.per, anchor: A.anchor, name: who.name, age: who.age, shaikh: who.shaikhName, bait: who.bait, cur: who.cur, r: rUr, secs: summary(rUr, "ur", who.cur, who.sifat), hadj: A.me?.p?.hadj }),
+        new Promise((_, rej) => setTimeout(() => rej(new Error("Preparing pages timed out")), 60000))]);
       const { start, n: cnt } = range(A.per, A.anchor);
-      await N.savePdf(blob, `Sulook report ${(who.name || "").replace(/[^\p{L}\p{N} _-]/gu, "")} ${start} to ${addD(start, cnt - 1)}.pdf`);
-      msg.textContent = t("pdfOk");
-    } catch (e) { console.error(e); msg.textContent = (e && /cancel/i.test(String(e.message || e))) ? "" : t("pdfErr"); }
+      const fname = `Sulook report ${start} to ${addD(start, cnt - 1)}.pdf`;
+      const r = await N.savePdf(blob, fname, st => { msg.textContent = st === "save" ? t("pdfSave") : t("pdfShare"); });
+      msg.textContent = r.savedTo ? t("pdfSaved") + " " + r.savedTo : r.cancelled ? "" : t("pdfOk");
+    } catch (e) { console.error(e); msg.textContent = t("pdfErr") + " (" + String((e && (e.message || e)) || "").slice(0, 120) + ")"; }
+    btn.disabled = false;
   };
 }
 const baitText = p => p?.baitDate ? (() => { const y = (Date.now() - pd(p.baitDate).getTime()) / (365.25 * 864e5); return (A.lang === "ur" ? ud(Math.max(0, Math.floor(y * 10) / 10)) + " سال" : Math.max(0, Math.floor(y * 10) / 10) + " years"); })() : "";
@@ -416,7 +425,8 @@ function vProfile() {
       <label class="f"><span>${t("curSabaq")}${g ? " · " + t("givenBy") : ""}</span><select id="cur"${g ? " disabled" : ""}>${opts(cur())}</select></label></div>
     <div class="card sec"><h2 class="h2">${t("langH")}</h2><div class="grid2">
       <label class="f"><span>${t("lang")}</span><select id="lng"><option value="ur"${A.lang === "ur" ? " selected" : ""}>اردو</option><option value="en"${A.lang === "en" ? " selected" : ""}>English</option></select></label>
-      <label class="f"><span>${t("annLang")}</span><select id="ann"><option value="both">${t("both")}</option><option value="ur">اردو</option><option value="en">English</option></select></label></div></div>
+      <label class="f"><span>${t("annLang")}</span><select id="ann"><option value="ur">اردو</option><option value="en">English</option><option value="off">${t("annOff")}</option></select></label>
+      <label class="f"><span>${t("hijriAdj")}</span><select id="hadj">${[-2, -1, 0, 1, 2].map(x => `<option value="${x}"${(+p.hadj || 0) === x ? " selected" : ""}>${x > 0 ? "+" : ""}${nfmt(x)} ${t("days")} · ${esc(hijri(today(), L(), x))}</option>`).join("")}</select></label></div></div>
     <div class="card sec"><h2 class="h2">${t("remH")}</h2><div class="grid2">
       <label class="f"><span>${t("remM")}</span><input type="time" id="rM" value="${esc(rem.m || "")}"></label>
       <label class="f"><span>${t("remE")}</span><input type="time" id="rE" value="${esc(rem.e || "")}"></label>
@@ -425,7 +435,8 @@ function vProfile() {
     ${!A.me.shaikhId ? `<div class="card sec"><h2 class="h2">${t("mySifatH")}</h2><p class="hint">${t("mySifatHint")}</p>${S.map((x, i) => `<details class="sf"${i === cur() ? " open" : ""}><summary>${i + 1}. ${esc(sn(i, L()))}</summary><textarea data-sf="${i}">${esc((p.sifat || {})[i] || "")}</textarea></details>`).join("")}</div>` : ""}
     <p class="note">${t("privacy")}</p>
     <p class="hint">${esc(A.user.email || "")}</p><button class="btn" id="out">${t("signOut")}</button>`);
-  v.querySelector("#ann").value = p.ann || "both";
+  v.querySelector("#ann").value = annMode();
+  v.querySelector("#hadj").onchange = e => saveMe({ p: { ...A.me.p, hadj: +e.target.value } });
   ["name", "age", "city", "work", "family", "baitDate", "prevSilsila", "health", "about"].forEach(id => { const el = v.querySelector("#" + id); el.addEventListener("input", () => { const np = { ...A.me.p, [id]: el.value }; const patch = { p: np }; if (id === "name") patch.name = el.value; saveMe(patch); }); });
   v.querySelector("#ann").onchange = e => saveMe({ p: { ...A.me.p, ann: e.target.value } });
   v.querySelector("#lng").onchange = e => setLang(e.target.value);
@@ -540,12 +551,13 @@ async function vSaalik(uid, tab) {
       sb.innerHTML = `<div class="card"><h2 class="h2">${t("giveSabaq")}</h2><label class="f"><span>${t("curSabaq")}</span><select id="gS">${opts(g.cur ?? c)}</select></label>
         <label class="f"><span>${t("sabaqNote")}</span><textarea id="gN" style="min-height:70px"></textarea></label><button class="btn pri" id="gGive" style="margin-top:8px">${t("giveSabaq")}</button></div>
         <div class="card sec"><h2 class="h2">${t("mamH")}</h2><div class="grid2"><label class="f"><span>${t("durCount")}</span><input type="number" id="gD" inputmode="numeric" min="1" value="${g.mam.dur || 100}"></label><label class="f"><span>${t("istCount")}</span><input type="number" id="gI" inputmode="numeric" min="1" value="${g.mam.ist || 100}"></label></div>
-          <h3 class="hint" style="margin-top:12px">${t("extraItems")}</h3>${g.mam.extra.map((x, i) => `<div class="mr" style="grid-template-columns:minmax(0,1fr) 44px"><input type="text" data-ex="${i}" value="${esc(x.ur || x.en)}"><button class="x" data-exx="${i}" aria-label="Remove">×</button></div>`).join("")}<button class="btn sm" id="gAddX">${t("addItem")}</button></div>
+          <h3 class="hint" style="margin-top:12px">${t("extraH")}</h3>${g.mam.extra.map((x, i) => `<div class="mr"><input type="text" data-ex="${i}" value="${esc(x.ur || x.en)}" aria-label="${t("extraH")}"><input type="number" data-exn="${i}" min="0" inputmode="numeric" value="${+x.n || ""}" placeholder="${t("countOpt")}" aria-label="${t("countOpt")}"><button class="x" data-exx="${i}" aria-label="Remove">×</button></div>`).join("")}<button class="btn sm" id="gAddX">${t("addItem")}</button></div>
         <div class="card sec"><h2 class="h2">${t("planForSaalik")}</h2>${g.plan.map((x, i) => `<div class="mr"><select data-ps="${i}">${opts(+x.s)}</select><input type="number" data-pm="${i}" min="1" value="${x.m}"><button class="x" data-px="${i}" aria-label="Remove">×</button></div>`).join("")}<button class="btn sm" id="gAddP">${t("addSabaq")}</button></div>
         <button class="btn pri sec" id="gSave">${t("saveGuide")}</button>`;
       sb.querySelector("#gD").oninput = e => g.mam.dur = Math.max(1, +e.target.value || 100);
       sb.querySelector("#gI").oninput = e => g.mam.ist = Math.max(1, +e.target.value || 100);
       on(sb, "[data-ex]", "input", (e, i) => { const x = g.mam.extra[+i.dataset.ex]; x.ur = i.value; x.en = i.value; });
+      on(sb, "[data-exn]", "input", (e, i) => { g.mam.extra[+i.dataset.exn].n = Math.max(0, +i.value || 0); });
       on(sb, "[data-exx]", "click", (e, b) => { g.mam.extra.splice(+b.dataset.exx, 1); draw(); });
       sb.querySelector("#gAddX").onclick = () => { g.mam.extra.push({ id: Date.now().toString(36), ur: "", en: "" }); draw(); };
       on(sb, "[data-ps]", "change", (e, s) => g.plan[+s.dataset.ps].s = +s.value);
