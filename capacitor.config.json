@@ -1,0 +1,10 @@
+{
+  "appId": "org.naqshbandiya.sulookdiary",
+  "appName": "Naqshbandiya Sulook Diary",
+  "webDir": "dist",
+  "android": { "backgroundColor": "#f4f6fc" },
+  "plugins": {
+    "FirebaseAuthentication": { "skipNativeAuth": true, "providers": ["google.com"] },
+    "LocalNotifications": { "smallIcon": "ic_stat_notify", "iconColor": "#1c5bc8", "sound": "bell.wav" }
+  }
+}

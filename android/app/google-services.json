@@ -1,0 +1,47 @@
+{
+  "project_info": {
+    "project_number": "377051755748",
+    "project_id": "naqshbandiya-sulook-diary",
+    "storage_bucket": "naqshbandiya-sulook-diary.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:377051755748:android:a1ab4e71a41f97140ca8f1",
+        "android_client_info": {
+          "package_name": "org.naqshbandiya.sulookdiary"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "377051755748-h77u3e6j9qd3gseq8upme9jgsssho0cs.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "org.naqshbandiya.sulookdiary",
+            "certificate_hash": "714e2a5d452d90ce5a33551cb86c65ce70a5ddea"
+          }
+        },
+        {
+          "client_id": "377051755748-me3aoum8btcjaja4vba8t5vsksbg61sn.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyD_WDSzvghVpFAwQ2TXw7YCn2QCYQxTxwc"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "377051755748-me3aoum8btcjaja4vba8t5vsksbg61sn.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

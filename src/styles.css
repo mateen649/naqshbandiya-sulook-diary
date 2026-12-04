@@ -1,0 +1,150 @@
+/* Neeli white: white with a 5% neel blue tint, clear blue ink and rules */
+:root{color-scheme:light;--bg:#f4f6fc;--card:#ffffff;--ink:#0f1b33;--mute:#5a6784;--line:#dbe5f8;--lap:#1c5bc8;--sky:#4c8dff;--tint:#eaeef8;--red:#c23b22;--ok:#1c7c4a}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0;height:100%}
+body{background:var(--bg);color:var(--ink);font:16px/1.55 "Hanken Grotesk",system-ui,sans-serif;overflow-x:clip;-webkit-tap-highlight-color:transparent}
+[dir=rtl] body,[dir=rtl] input,[dir=rtl] textarea,[dir=rtl] select,[dir=rtl] button{font-family:"Noto Nastaliq Urdu","Hanken Grotesk",serif;line-height:2.1}
+button,input,select,textarea{font:inherit;font-size:16px;color:inherit}
+h1,h2,h3,h4{margin:0;font-weight:700;line-height:1.35}
+.wrap{max-width:860px;margin:0 auto;padding:0 16px}
+#app{min-height:100%;padding-bottom:calc(76px + env(safe-area-inset-bottom,0px))}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+
+/* header and tabs */
+.top{background:var(--card);border-bottom:3px solid var(--lap);padding-top:env(safe-area-inset-top,0px);position:sticky;top:0;z-index:6}
+.top .wrap{display:flex;align-items:center;gap:10px;min-height:58px;padding-block:6px}
+.top h1{font-size:19px;color:var(--lap);flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.top .back{border:0;background:none;color:var(--lap);font-size:24px;width:40px;height:40px;cursor:pointer}
+.lang{display:flex;border:1px solid var(--line);border-radius:999px;overflow:hidden;flex:none}
+.lang button{background:none;border:0;color:var(--lap);padding:2px 12px;min-height:38px;cursor:pointer;font-size:14px}
+.lang button[aria-pressed=true]{background:var(--lap);color:#fff}
+nav.tabs{position:fixed;inset-inline:0;bottom:0;z-index:6;background:var(--card);border-top:1px solid var(--line);display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);padding-bottom:env(safe-area-inset-bottom,0px)}
+nav.tabs a{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:0;min-height:62px;text-decoration:none;color:var(--mute);font-size:13px;position:relative}
+nav.tabs a svg{width:22px;height:22px}
+nav.tabs a[aria-current=page]{color:var(--lap);font-weight:700}
+nav.tabs .dot{position:absolute;top:8px;inset-inline-end:calc(50% - 20px);width:9px;height:9px;border-radius:50%;background:var(--red)}
+
+/* common */
+.view{padding-block:16px 28px}
+.sec{margin-top:20px}
+.sec>h2,.h2{font-size:19px;margin-bottom:8px;color:var(--lap)}
+.hint{color:var(--mute);font-size:14px;margin:4px 0}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:12px 16px}
+.btn{min-height:46px;padding:0 18px;border-radius:10px;border:1px solid var(--line);background:var(--card);cursor:pointer;color:var(--ink)}
+.btn.pri{background:var(--lap);border-color:var(--lap);color:#fff;font-weight:700}
+.btn.sm{min-height:38px;padding:0 12px;font-size:14px}
+.btn:disabled{opacity:.5}
+:focus-visible{outline:3px solid var(--sky);outline-offset:2px}
+input[type=text],input[type=number],input[type=date],input[type=time],select,textarea{width:100%;min-height:46px;border:1px solid var(--line);border-radius:10px;background:var(--card);padding:6px 12px}
+textarea{min-height:110px;resize:vertical}
+label.f{display:block;margin-top:12px}
+label.f>span{display:block;font-size:14px;color:var(--mute)}
+.grid2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 14px}
+@media(max-width:560px){.grid2{grid-template-columns:minmax(0,1fr)}}
+.note{background:var(--tint);border-inline-start:3px solid var(--sky);padding:10px 14px;border-radius:8px;font-size:14px;margin-top:12px}
+.banner{background:var(--lap);color:#fff;border-radius:12px;padding:10px 14px;margin-top:12px}
+.banner b{display:block;font-size:13px;opacity:.85}
+.row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+.toast{position:fixed;inset-inline:0;bottom:calc(72px + env(safe-area-inset-bottom,0px));display:flex;justify-content:center;pointer-events:none;z-index:9}
+.toast span{background:var(--ink);color:#fff;border-radius:999px;padding:4px 14px;font-size:13px;opacity:0;transition:opacity .2s}
+.toast span.on{opacity:.9}
+.empty{color:var(--mute);text-align:center;padding:24px 0}
+
+/* date bar and segmented controls */
+.dbar{display:flex;align-items:center;gap:8px}
+.dbar .ttl{flex:1;text-align:center}
+.dbar .ttl h2{font-size:20px}
+.dbar .ttl small{color:var(--mute);font-size:13px}
+.dbar .btn{width:46px;padding:0;font-size:20px;flex:none}
+[dir=rtl] .flip{display:inline-block;transform:scaleX(-1)}
+.seg{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);border:1px solid var(--line);border-radius:10px;overflow:hidden;background:var(--card)}
+.seg button{border:0;background:none;min-height:44px;cursor:pointer;font-size:15px;border-inline-start:1px solid var(--line)}
+.seg button:first-child{border-inline-start:0}
+.seg button[aria-pressed=true]{background:var(--lap);color:#fff;font-weight:700}
+.seg button.q[aria-pressed=true]{background:var(--red)}
+
+/* daily log */
+.nz{display:grid;gap:6px}
+.nzr{display:grid;grid-template-columns:78px minmax(0,1fr);align-items:center;gap:8px}
+.chk{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+@media(max-width:560px){.chk{grid-template-columns:minmax(0,1fr)}}
+.ck{display:flex;align-items:center;gap:10px;min-height:50px;padding:4px 10px;border:1px solid var(--line);border-radius:10px;background:var(--card)}
+.ck label{display:flex;align-items:center;gap:10px;flex:1;cursor:pointer;min-height:42px}
+.ck input{width:22px;height:22px;accent-color:var(--lap);flex:none}
+.ck:has(input:checked){border-color:var(--lap);background:var(--tint)}
+.ck .cnt{flex:none;border:1px solid var(--lap);color:var(--lap);background:var(--card);border-radius:999px;min-height:36px;padding:0 12px;font:600 14px "Hanken Grotesk";cursor:pointer;font-variant-numeric:tabular-nums}
+.mr{display:grid;grid-template-columns:minmax(0,1fr) 84px 44px;gap:8px;margin-bottom:8px}
+.x{width:44px;height:46px;border-radius:10px;border:1px solid var(--line);background:var(--card);cursor:pointer;color:var(--red);font-size:20px;padding:0}
+.sifat{background:var(--tint);border-radius:10px;padding:8px 14px;margin-bottom:8px}
+.sifat b{color:var(--lap)}
+
+/* tasbeeh overlay */
+.tb{position:fixed;inset:0;z-index:20;background:var(--bg);display:flex;flex-direction:column;align-items:center;justify-content:space-between;padding:calc(20px + env(safe-area-inset-top,0px)) 16px calc(24px + env(safe-area-inset-bottom,0px))}
+.tb h2{color:var(--lap);font-size:22px;text-align:center}
+.tb .big{width:min(78vw,340px);aspect-ratio:1;border-radius:50%;border:0;background:var(--card);box-shadow:0 0 0 10px var(--tint),0 0 0 12px var(--line);display:flex;flex-direction:column;align-items:center;justify-content:center;cursor:pointer;touch-action:manipulation;user-select:none}
+.tb .big b{font:700 clamp(64px,22vw,96px)/1 "Hanken Grotesk";color:var(--lap);font-variant-numeric:tabular-nums}
+.tb .big span{color:var(--mute);font:500 18px "Hanken Grotesk"}
+.tb .big.done{background:var(--lap)}.tb .big.done b,.tb .big.done span{color:#fff}
+.tb .row{justify-content:center}
+
+/* timer */
+.tgrid{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);gap:24px;align-items:start}
+@media(max-width:760px){.tgrid{grid-template-columns:minmax(0,1fr)}}
+.dial{position:relative;aspect-ratio:1;max-width:400px;margin:0 auto;width:100%}
+.dial svg{position:absolute;inset:0;width:100%;height:100%}
+.dc{position:absolute;inset:18%;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center}
+.dc .nm{font-size:clamp(17px,4.6vw,24px);color:var(--lap);font-weight:700}
+.dc .tm{font:600 clamp(42px,12vw,68px)/1 "Hanken Grotesk",sans-serif;font-variant-numeric:tabular-nums;letter-spacing:-.02em;direction:ltr}
+.dc .st{font-size:14px;color:var(--mute)}
+.ctl{display:flex;gap:10px;justify-content:center;flex-wrap:wrap;margin-top:12px}
+.plan{display:grid;gap:8px}
+.prow{display:grid;grid-template-columns:24px minmax(0,1fr) 80px 44px;gap:8px;align-items:center}
+.prow .ix{font:600 14px "Hanken Grotesk";color:var(--sky);text-align:center}
+.prow.cur select{border-color:var(--sky);border-width:2px}
+.ckl{display:flex;align-items:center;gap:10px;min-height:44px;cursor:pointer}
+.ckl input{width:22px;height:22px;accent-color:var(--lap)}
+
+/* reports */
+.kps{display:grid;grid-template-columns:repeat(auto-fit,minmax(8.5em,1fr));gap:10px;margin-top:12px}
+.kp{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:10px 14px}
+.kp b{display:block;font:700 28px/1.15 "Hanken Grotesk";color:var(--lap);font-variant-numeric:tabular-nums}
+.kp b.bad{color:var(--red)}
+.kp span{font-size:13px;color:var(--mute)}
+.sum{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:6px 18px 14px;margin-top:12px}
+.sum h3{color:var(--lap);font-size:18px;margin-top:12px;padding-bottom:2px;border-bottom:1px solid var(--line)}
+.sum h4{margin:10px 0 0;font-size:15px;color:var(--sky)}
+.sum p{margin:5px 0}.sum ul{margin:4px 0;padding-inline-start:22px}.sum li::marker{color:var(--lap)}
+.lb{color:var(--lap);font-weight:700}
+
+/* ahwaal */
+.letter{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:10px 16px;margin-top:10px}
+.letter .meta{font-size:13px;color:var(--mute)}
+.letter .txt{white-space:pre-wrap;margin:4px 0}
+.letter .rep{background:var(--tint);border-inline-start:3px solid var(--lap);border-radius:8px;padding:6px 12px;margin-top:6px;white-space:pre-wrap}
+.letter details{margin-top:4px;font-size:14px}
+.letter details pre{white-space:pre-wrap;font:inherit;margin:4px 0}
+
+/* shaikh */
+.sl{display:grid;gap:10px}
+.sc{display:block;text-decoration:none;color:inherit;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:10px 14px}
+.sc.att{border-color:var(--red);border-inline-start-width:4px}
+.sc .t{display:flex;justify-content:space-between;gap:8px;align-items:baseline;flex-wrap:wrap}
+.sc .t strong{font-size:17px}
+.sc .t span{font-size:13px;color:var(--mute)}
+.sc .m{display:flex;gap:6px 14px;flex-wrap:wrap;font-size:14px;color:var(--mute);margin-top:2px}
+.sc .m b{color:var(--ink);font-family:"Hanken Grotesk";font-weight:700}
+.tag{display:inline-block;background:var(--red);color:#fff;border-radius:999px;padding:0 10px;font-size:12px}
+.tag.blue{background:var(--lap)}
+.stabs{display:flex;gap:6px;overflow-x:auto;margin-top:12px;padding-bottom:2px}
+.stabs a{flex:none;text-decoration:none;color:var(--lap);border:1px solid var(--line);background:var(--card);border-radius:999px;padding:4px 14px;font-size:14px;min-height:40px;display:flex;align-items:center}
+.stabs a[aria-current=page]{background:var(--lap);color:#fff;border-color:var(--lap)}
+.kv{display:grid;grid-template-columns:minmax(8em,auto) minmax(0,1fr);gap:4px 14px}
+.kv dt{color:var(--mute)}.kv dd{margin:0;white-space:pre-wrap}
+.code{font:700 34px/1.2 "Hanken Grotesk";letter-spacing:.12em;color:var(--lap);direction:ltr}
+details.sf{margin-top:8px;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:4px 12px}
+details.sf summary{cursor:pointer;min-height:40px;display:flex;align-items:center}
+
+/* sign in */
+.signin{min-height:100vh;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;padding:24px;text-align:center}
+.signin h1{color:var(--lap);font-size:28px}
+.signin .star{width:96px;height:96px}

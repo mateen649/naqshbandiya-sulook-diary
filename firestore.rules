@@ -1,0 +1,59 @@
+rules_version = '2';
+// Naqshbandiya Sulook Diary — who can read and write what.
+// A saalik reads and writes only their own diary. A Shaikh reads only the saaliks
+// linked to him, and writes only guidance, notes and replies for them.
+service cloud.firestore {
+  match /databases/{db}/documents {
+    function signedIn() { return request.auth != null; }
+    function isMe(uid) { return signedIn() && request.auth.uid == uid; }
+    function userDoc(uid) { return get(/databases/$(db)/documents/users/$(uid)); }
+    function isShaikh() {
+      return signedIn() && exists(/databases/$(db)/documents/users/$(request.auth.uid))
+        && userDoc(request.auth.uid).data.get('role', '') == 'shaikh';
+    }
+    function shaikhOf(uid) {
+      return signedIn() && exists(/databases/$(db)/documents/users/$(uid))
+        && userDoc(uid).data.get('shaikhId', null) == request.auth.uid;
+    }
+    // A saalik may link to a Shaikh only with that Shaikh's current code.
+    function validLink(d) {
+      return d.get('shaikhId', null) == null
+        || (d.get('linkCode', null) is string
+            && exists(/databases/$(db)/documents/codes/$(d.linkCode))
+            && get(/databases/$(db)/documents/codes/$(d.linkCode)).data.shaikhId == d.shaikhId);
+    }
+
+    match /users/{uid} {
+      allow get: if isMe(uid) || shaikhOf(uid);
+      allow list: if signedIn() && resource.data.shaikhId == request.auth.uid;
+      allow create: if isMe(uid) && request.resource.data.role == 'saalik' && validLink(request.resource.data);
+      allow update: if isMe(uid)
+        && request.resource.data.role == resource.data.role
+        && (request.resource.data.get('shaikhId', null) == resource.data.get('shaikhId', null) || validLink(request.resource.data));
+
+      match /days/{d}     { allow read: if isMe(uid) || shaikhOf(uid); allow write: if isMe(uid); }
+      match /comments/{d} { allow read: if isMe(uid) || shaikhOf(uid); allow write: if shaikhOf(uid); }
+      match /guide/{d}    { allow read: if isMe(uid) || shaikhOf(uid); allow write: if shaikhOf(uid); }
+      match /ahwaal/{id} {
+        allow read: if isMe(uid) || shaikhOf(uid);
+        allow create: if isMe(uid) && request.resource.data.get('reply', '') == '';
+        allow update: if (isMe(uid) && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['text', 'summary']))
+          || (shaikhOf(uid) && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['reply', 'replyAt']));
+        allow delete: if isMe(uid);
+      }
+    }
+
+    match /shaikhs/{sid} {
+      allow read: if signedIn();
+      allow write: if isMe(sid) && isShaikh();
+      match /private/{d} { allow read, write: if isMe(sid) && isShaikh(); }
+    }
+
+    match /codes/{code} {
+      allow get: if signedIn();
+      allow create: if isShaikh() && request.resource.data.shaikhId == request.auth.uid;
+      allow update, delete: if isShaikh() && resource.data.shaikhId == request.auth.uid
+        && (request.resource == null || request.resource.data.shaikhId == request.auth.uid);
+    }
+  }
+}
