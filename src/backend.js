@@ -23,6 +23,7 @@ const local = {
     seedDemo(); this.user = u; sessionStorage.setItem("nsd.demoUser", JSON.stringify(u)); this.listeners.forEach(f => f(u));
   },
   async signOut() { this.user = null; sessionStorage.removeItem("nsd.demoUser"); this.listeners.forEach(f => f(null)); },
+  async deleteUser() {},
   async get(path) { const v = lload()[path]; return v ? JSON.parse(JSON.stringify(v)) : null; },
   async set(path, data, merge) { const o = lload(); o[path] = merge ? deepMerge(o[path] || {}, data) : data; lsave(o); },
   async del(path) { const o = lload(); delete o[path]; lsave(o); },
@@ -51,8 +52,8 @@ function seedDemo() {
   const saaliks = [["demo-saalik", "محمد احمد", 1, 0], ["demo-s2", "عبداللہ خان", 4, 3], ["demo-s3", "یوسف قریشی", 0, 1]];
   const t = new Date();
   saaliks.forEach(([uid, name, cur, gap], si) => {
-    put("users/" + uid, { role: "saalik", name, email: uid + "@demo", shaikhId: "demo-shaikh", linkCode: "NQ7K2D", lastAhwaalAt: si === 0 ? Date.now() - 3600e3 : 0,
-      p: { name, age: String(28 + si * 7), city: ["حیدرآباد", "لکھنؤ", "دہلی"][si], work: ["انجینئر", "استاد", "تاجر"][si], family: "شادی شدہ، دو بچے", baitDate: "2020-03-1" + si, prevSilsila: "", health: "", about: "", ann: "both", plan: [{ s: cur, m: 30 }] } });
+    put("users/" + uid, { role: "saalik", admin: si === 0, name, email: uid + "@demo", shaikhId: "demo-shaikh", linkCode: "NQ7K2D", lastAhwaalAt: si === 0 ? Date.now() - 3600e3 : 0,
+      p: { name, age: String(28 + si * 7), city: ["حیدرآباد", "لکھنؤ", "دہلی"][si], work: ["انجینئر", "استاد", "تاجر"][si], family: "شادی شدہ، دو بچے", baitDate: "2020-03-1" + si, prevSilsila: "", health: "", about: "", ann: "ur", setupDone: si !== 0, plan: [{ s: cur, m: 30 }] } });
     put(`users/${uid}/guide/main`, { cur, history: [{ s: cur, date: "2026-10-0" + (si + 1), note: "روزانہ ۳۰ منٹ" }], mam: { dur: 100, ist: 100, extra: si === 0 ? [{ id: "muz", en: "Surah Muzzammil", ur: "سورۂ مزمل" }] : [] }, plan: [{ s: cur, m: 30 }] });
     for (let i = gap; i < 16; i++) {
       const d = new Date(t); d.setDate(d.getDate() - i);
@@ -95,6 +96,7 @@ async function makeFirebase() {
       if (Capacitor.isNativePlatform()) { try { const { FirebaseAuthentication } = await import("@capacitor-firebase/authentication"); await FirebaseAuthentication.signOut(); } catch (e) {} }
       await fa.signOut(auth);
     },
+    async deleteUser() { if (auth.currentUser) await fa.deleteUser(auth.currentUser); },
     async get(path) { const s = await fs.getDoc(fs.doc(db, path)); return s.exists() ? s.data() : null; },
     async set(path, data, merge) { await fs.setDoc(fs.doc(db, path), clean(data), merge ? { merge: true } : {}); },
     async del(path) { await fs.deleteDoc(fs.doc(db, path)); },

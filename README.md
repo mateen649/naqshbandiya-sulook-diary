@@ -14,8 +14,9 @@ Every push to `main` builds the app on GitHub. When the build finishes (about 10
 
 1. **Signing password.** In this repository: Settings → Secrets and variables → Actions → New repository secret. Name: `KEYSTORE_PASSWORD`; value: the password you were given. Without it the app builds, but Google sign-in will not work.
 2. **Security rules.** In the Firebase console: Databases & Storage → Firestore → Rules. Replace everything with the contents of `firestore.rules` and click Publish.
-3. **Make the Shaikh's account a Shaikh.** The Shaikh installs the app and signs in once with his Google account. Then in Firestore → Data → `users`, open his document (find it by his email), change the field `role` from `saalik` to `shaikh`, and save. He closes and reopens the app, opens Settings and taps **Make a new code**.
-4. **Saaliks link to the Shaikh.** Each saalik signs in, opens Profile, enters the Shaikh's 6-letter code and taps Link.
+3. **Make yourself the administrator (once).** Sign in to the app once. In Firestore → Data → `users`, open your own document, click **Add field**: name `admin`, type **boolean**, value **true**. After that, Shaikhs are made from inside the app: Profile → Admin: roles.
+4. **Or make the Shaikh's account a Shaikh by hand.** The Shaikh installs the app and signs in once with his Google account. Then in Firestore → Data → `users`, open his document (find it by his email), change the field `role` from `saalik` to `shaikh`, and save. He closes and reopens the app, opens Settings and taps **Make a new code**.
+5. **Saaliks link to the Shaikh.** Each saalik signs in, opens Profile, enters the Shaikh's 6-letter code and taps Link.
 
 Keep `android/app/release.jks` and its password safe. Every future update of the app must be signed with the same key.
 

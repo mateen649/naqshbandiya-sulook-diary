@@ -11,6 +11,11 @@ service cloud.firestore {
       return signedIn() && exists(/databases/$(db)/documents/users/$(request.auth.uid))
         && userDoc(request.auth.uid).data.get('role', '') == 'shaikh';
     }
+    // the app's administrator (set once by hand in the Firebase console: admin = true)
+    function isAdmin() {
+      return signedIn() && exists(/databases/$(db)/documents/users/$(request.auth.uid))
+        && userDoc(request.auth.uid).data.get('admin', false) == true;
+    }
     function shaikhOf(uid) {
       return signedIn() && exists(/databases/$(db)/documents/users/$(uid))
         && userDoc(uid).data.get('shaikhId', null) == request.auth.uid;
@@ -24,16 +29,23 @@ service cloud.firestore {
     }
 
     match /users/{uid} {
-      allow get: if isMe(uid) || shaikhOf(uid);
-      allow list: if signedIn() && resource.data.shaikhId == request.auth.uid;
-      allow create: if isMe(uid) && request.resource.data.role == 'saalik' && validLink(request.resource.data);
-      allow update: if isMe(uid)
-        && request.resource.data.role == resource.data.role
-        && (request.resource.data.get('shaikhId', null) == resource.data.get('shaikhId', null) || validLink(request.resource.data));
+      allow get: if isMe(uid) || shaikhOf(uid) || isAdmin();
+      allow list: if signedIn() && (resource.data.shaikhId == request.auth.uid || isAdmin());
+      allow create: if isMe(uid) && request.resource.data.role == 'saalik'
+        && request.resource.data.get('admin', false) == false && validLink(request.resource.data);
+      // a person edits their own record but cannot change their role or admin flag
+      allow update: if (isMe(uid)
+          && request.resource.data.role == resource.data.role
+          && request.resource.data.get('admin', false) == resource.data.get('admin', false)
+          && (request.resource.data.get('shaikhId', null) == resource.data.get('shaikhId', null) || validLink(request.resource.data)))
+        // the administrator changes only the role, to saalik or shaikh
+        || (isAdmin() && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['role'])
+          && request.resource.data.role in ['saalik', 'shaikh']);
+      allow delete: if isMe(uid);
 
       match /days/{d}     { allow read: if isMe(uid) || shaikhOf(uid); allow write: if isMe(uid); }
-      match /comments/{d} { allow read: if isMe(uid) || shaikhOf(uid); allow write: if shaikhOf(uid); }
-      match /guide/{d}    { allow read: if isMe(uid) || shaikhOf(uid); allow write: if shaikhOf(uid); }
+      match /comments/{d} { allow read: if isMe(uid) || shaikhOf(uid); allow write: if shaikhOf(uid); allow delete: if isMe(uid); }
+      match /guide/{d}    { allow read: if isMe(uid) || shaikhOf(uid); allow write: if shaikhOf(uid); allow delete: if isMe(uid); }
       match /ahwaal/{id} {
         allow read: if isMe(uid) || shaikhOf(uid);
         allow create: if isMe(uid) && request.resource.data.get('reply', '') == '';

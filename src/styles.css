@@ -160,3 +160,7 @@ details.sf summary{cursor:pointer;min-height:40px;display:flex;align-items:cente
 /* each piece of written text takes its own direction: Urdu right-to-left, English left-to-right */
 .letter .txt,.letter .rep,.letter pre,.kv dd,.sum p,.sum li,.banner,.sifat,.note,.sc .txt,.sc strong,.top h1,.ck span,.lb+*{unicode-bidi:plaintext}
 .letter .txt,.letter .rep,.letter pre,.kv dd,.sum p,.banner,.sifat,.sc .txt{text-align:start}
+
+/* saved / sending indicator in the header */
+.sync{font-size:12px;color:var(--ok);white-space:nowrap;flex:none}
+.sync.wait{color:var(--mute)}.sync.err{color:var(--red)}
