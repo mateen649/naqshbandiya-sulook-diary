@@ -5,14 +5,14 @@ import { SPOKEN } from "./data.js";
 
 const L1 = [["لطیفۂ قلب", "lateefa-e-qalb", "लतीफ़ा-ए-क़ल्ब"], ["لطیفۂ روح", "lateefa-e-rooh", "लतीफ़ा-ए-रूह"], ["لطیفۂ سِر", "lateefa-e-sirr", "लतीफ़ा-ए-सिर्र"], ["لطیفۂ خفی", "lateefa-e-khafi", "लतीफ़ा-ए-ख़फ़ी"], ["لطیفۂ اخفیٰ", "lateefa-e-akhfa", "लतीफ़ा-ए-अख़फ़ा"], ["لطیفۂ نفس", "lateefa-e-nafs", "लतीफ़ा-ए-नफ़्स"]];
 const lataif = L1.map(([u, r, h]) => ({
-  ur: `اللہ کی رحمت آ رہی ہے، میرے ${u} میں سما رہی ہے، میرے ${u} سے گناہوں کی ظلمت دور ہو رہی ہے، اور میرا دل کہہ رہا ہے اللہ اللہ اللہ…`,
-  ro: `Allah ki rehmat aa rahi hai, mere ${r} mein sama rahi hai, mere ${r} se gunahon ki zulmat door ho rahi hai, aur mera dil keh raha hai Allah, Allah, Allah…`,
-  hi: `अल्लाह की रहमत आ रही है, मेरे ${h} में समा रही है, मेरे ${h} से गुनाहों की ज़ुल्मत दूर हो रही है, और मेरा दिल कह रहा है अल्लाह, अल्लाह, अल्लाह`,
+  ur: `اللہ کی رحمت آ رہی ہے، میرے ${u} میں سما رہی ہے، میرے ${u} سے گناہوں کی ظلمت دور ہو رہی ہے، اور میرا ${u} کہہ رہا ہے اللہ اللہ اللہ…`,
+  ro: `Allah ki rehmat aa rahi hai, mere ${r} mein sama rahi hai, mere ${r} se gunahon ki zulmat door ho rahi hai, aur mera ${r} keh raha hai Allah, Allah, Allah…`,
+  hi: `अल्लाह की रहमत आ रही है, मेरे ${h} में समा रही है, मेरे ${h} से गुनाहों की ज़ुल्मत दूर हो रही है, और मेरा ${h} कह रहा है अल्लाह, अल्लाह, अल्लाह`,
 }));
 const sultan = {
-  ur: "اللہ کی رحمت آ رہی ہے، میرے سارے جسم کے ہر ہر بال میں سما رہی ہے، میرے سارے جسم سے گناہوں کی ظلمت دور ہو رہی ہے، اور میرا دل کہہ رہا ہے اللہ اللہ اللہ…",
-  ro: "Allah ki rehmat aa rahi hai, mere saare jism ke har har baal mein sama rahi hai, mere saare jism se gunahon ki zulmat door ho rahi hai, aur mera dil keh raha hai Allah, Allah, Allah…",
-  hi: "अल्लाह की रहमत आ रही है, मेरे सारे जिस्म के हर हर बाल में समा रही है, मेरे सारे जिस्म से गुनाहों की ज़ुल्मत दूर हो रही है, और मेरा दिल कह रहा है अल्लाह, अल्लाह, अल्लाह",
+  ur: "اللہ کی رحمت آ رہی ہے، میرے سارے جسم کے ہر ہر بال میں سما رہی ہے، میرے سارے جسم سے گناہوں کی ظلمت دور ہو رہی ہے، اور میرے جسم کا ہر ہر بال کہہ رہا ہے اللہ اللہ اللہ…",
+  ro: "Allah ki rehmat aa rahi hai, mere saare jism ke har har baal mein sama rahi hai, mere saare jism se gunahon ki zulmat door ho rahi hai, aur mere jism ka har har baal keh raha hai Allah, Allah, Allah…",
+  hi: "अल्लाह की रहमत आ रही है, मेरे सारे जिस्म के हर हर बाल में समा रही है, मेरे सारे जिस्म से गुनाहों की ज़ुल्मत दूर हो रही है, और मेरे जिस्म का हर हर बाल कह रहा है अल्लाह, अल्लाह, अल्लाह",
 };
 const zikr = (ur, ro) => ({ ur: `${ur} ذکر کا سبق ہے؛ اس کا طریقہ اپنے شیخ سے معلوم کریں۔`, ro: `${ro} is a lesson of zikr; learn its method from your Shaikh.`, zikr: true });
 

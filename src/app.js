@@ -396,24 +396,37 @@ function renderPlan() {
 // which latifa receives the fayz in each sabaq, for the diagram
 function latOf(s) {
   if (s <= 5) return [["qalb", "rooh", "sirr", "khafi", "akhfa", "nafs"][s]];
-  if (s === 6 || s >= 21) return ["body"];
+  if (s === 6) return ["qalibia", "body"];
+  if (s >= 21) return ["body"];
   if (s >= 10 && s <= 14) return [["qalb", "rooh", "sirr", "khafi", "akhfa"][s - 10]];
   if (s === 15) return ["qalb", "rooh", "sirr", "khafi", "akhfa"];
   if (s >= 16 && s <= 19) return ["nafs"];
   if (s === 20) return ["qalb", "rooh", "sirr", "khafi", "akhfa", "nafs"];
   return ["qalb"];
 }
+// positions and colours as taught: qalb yellow (left side, below), rooh red (right side, below),
+// sirr white and khafi black (higher, inside), akhfa green (centre, highest), nafs on the forehead, qalibia on the crown
+const LAT = {
+  qalb:    { x: 277, y: 268, c: "#f2c230", ur: "قلب",    en: "Qalb",    lx: 277, ly: 300 },
+  rooh:    { x: 83,  y: 268, c: "#e5484d", ur: "روح",    en: "Rooh",    lx: 83,  ly: 300 },
+  sirr:    { x: 225, y: 240, c: "#ffffff", ur: "سِر",     en: "Sirr",    lx: 236, ly: 222 },
+  khafi:   { x: 135, y: 240, c: "#1d1d1f", ur: "خفی",    en: "Khafi",   lx: 124, ly: 222 },
+  akhfa:   { x: 180, y: 226, c: "#2fb36b", ur: "اخفیٰ",  en: "Akhfa",   lx: 180, ly: 262 },
+  nafs:    { x: 180, y: 84,  c: "#8a6a4f", ur: "نفس",    en: "Nafs",    lx: 262, ly: 90 },
+  qalibia: { x: 180, y: 40,  c: "#8a6a4f", ur: "قالبیہ", en: "Qalibia", lx: 262, ly: 46 },
+};
 function latSvg(s) {
-  const lit = latOf(s), U = A.lang === "ur";
-  const P = { nafs: [180, 80, "نفس", "Nafs", 180, 58], sirr: [222, 230, "سِر", "Sirr", 254, 236], khafi: [138, 230, "خفی", "Khafi", 104, 236], akhfa: [180, 246, "اخفیٰ", "Akhfa", 180, 282], rooh: [138, 266, "روح", "Rooh", 104, 284], qalb: [222, 266, "قلب", "Qalb", 258, 284] };
-  const body = lit.includes("body");
-  return `<svg viewBox="0 0 360 300" role="img" aria-label="${esc(lit.join(", "))}"><defs><radialGradient id="lg"><stop offset="0" stop-color="#4c8dff" stop-opacity=".55"/><stop offset="1" stop-color="#4c8dff" stop-opacity="0"/></radialGradient></defs>
-    ${body ? `<ellipse cx="180" cy="190" rx="170" ry="120" fill="url(#lg)"/>` : ""}
-    <path d="M60 300 C64 214 110 186 180 186 C250 186 296 214 300 300" fill="#fff" stroke="${body ? "#4c8dff" : "#c9d6f2"}" stroke-width="2"/>
-    <circle cx="180" cy="96" r="58" fill="#fff" stroke="${body ? "#4c8dff" : "#c9d6f2"}" stroke-width="2"/>
-    ${Object.entries(P).map(([k, [x, y, ur, en, lx, ly]]) => { const on = lit.includes(k) || body;
-      return `${on ? `<circle cx="${x}" cy="${y}" r="22" fill="url(#lg)"/>` : ""}<circle cx="${x}" cy="${y}" r="${on ? 9 : 7}" fill="${on ? "#1c5bc8" : "#c9d6f2"}"/>
-      <text x="${lx}" y="${ly}" text-anchor="middle" font-family="${U ? "Noto Nastaliq Urdu" : "Hanken Grotesk"}" font-size="${on ? 15 : 13}" font-weight="${on ? 700 : 400}" fill="${on ? "#1c5bc8" : "#5a6784"}">${U ? ur : en}</text>`; }).join("")}</svg>`;
+  const lit = latOf(s), U = A.lang === "ur", body = lit.includes("body");
+  return `<svg viewBox="0 0 360 320" role="img" aria-label="${esc(lit.join(", "))}"><defs>
+      <radialGradient id="lg"><stop offset="0" stop-color="#4c8dff" stop-opacity=".45"/><stop offset="1" stop-color="#4c8dff" stop-opacity="0"/></radialGradient>
+      ${Object.entries(LAT).map(([k, p]) => `<radialGradient id="g_${k}"><stop offset="0" stop-color="${p.c === "#ffffff" ? "#9fb6e8" : p.c}" stop-opacity=".7"/><stop offset="1" stop-color="${p.c === "#ffffff" ? "#9fb6e8" : p.c}" stop-opacity="0"/></radialGradient>`).join("")}</defs>
+    ${body ? `<ellipse cx="180" cy="200" rx="175" ry="135" fill="url(#lg)"/>` : ""}
+    <path d="M40 320 C44 222 100 196 180 196 C260 196 316 222 320 320" fill="#fff" stroke="${body ? "#4c8dff" : "#c9d6f2"}" stroke-width="2"/>
+    <ellipse cx="180" cy="96" rx="52" ry="64" fill="#fff" stroke="${body ? "#4c8dff" : "#c9d6f2"}" stroke-width="2"/>
+    ${Object.entries(LAT).map(([k, p]) => { const on = lit.includes(k);
+      return `${on ? `<circle cx="${p.x}" cy="${p.y}" r="26" fill="url(#g_${k})"/>` : ""}
+      <circle cx="${p.x}" cy="${p.y}" r="${on ? 10 : 7}" fill="${p.c}" stroke="${p.c === "#ffffff" ? "#9aa7c7" : "none"}" stroke-width="1.5" opacity="${on || body ? 1 : .55}"/>
+      <text x="${p.lx}" y="${p.ly}" text-anchor="middle" font-family="${U ? "Noto Nastaliq Urdu" : "Hanken Grotesk"}" font-size="${on ? 16 : 13}" font-weight="${on ? 700 : 400}" fill="${on ? "#1c5bc8" : "#5a6784"}">${U ? p.ur : p.en}</text>`; }).join("")}</svg>`;
 }
 function vTimer() {
   const my = ++A.seq;
