@@ -1,7 +1,7 @@
 import { S, NZ, CK, SPOKEN, AYAT, DAYS, T, dk, pd, addD, today, ud, esc, normDay, dayHas, hijri } from "./data.js";
 import { backend, hasFirebase } from "./backend.js";
 import * as N from "./native.js";
-import { NIY, speakable, hiFallback } from "./niyyat.js";
+import { NIY, speakable, hiFallback, defSifat } from "./niyyat.js";
 import { range, shift, rangeTitle, periodData, summary, summaryText, drawPdf, sn, dayName } from "./report.js";
 
 /* ---------------- state ---------------- */
@@ -14,7 +14,9 @@ const nfmt = v => A.lang === "ur" ? ud(v) : String(v);
 const uidMe = () => A.user.uid;
 const dayCache = uid => A.days[uid] || (A.days[uid] = {});
 const cur = () => A.guide?.cur ?? A.me?.p?.cur ?? 0;
-const sifatOf = i => (A.shaikh?.sifat || {})[i] || (!A.me?.shaikhId ? (A.me?.p?.sifat || {})[i] : "") || "";
+// the Shaikh's own sifat if he wrote one; without a Shaikh, the saalik's own; otherwise the app's (Urdu or Roman)
+const sifatOf = (i, l = L()) => (A.shaikh?.sifat || {})[i] || (!A.me?.shaikhId ? (A.me?.p?.sifat || {})[i] : "") || defSifat(i, l);
+const shSifat = (i, l = L()) => (A.myShaikh?.sifat || {})[i] || defSifat(i, l);
 const opts = sel => S.map((x, i) => `<option value="${i}"${i === sel ? " selected" : ""}>${i + 1}. ${esc(sn(i, L()))}</option>`).join("");
 
 /* ---------------- saving ---------------- */
@@ -517,7 +519,7 @@ async function reportInto(box, who) {
   const days = await loadRange(who.uid, A.per, A.anchor);
   if (!box.isConnected) return;
   const extra = who.guide?.mam?.extra || [];
-  const r = periodData(A.per, A.anchor, days, extra), secs = summary(r, L(), who.cur, who.sifat);
+  const r = periodData(A.per, A.anchor, days, extra), secs = summary(r, L(), who.cur, who.sifat(L()));
   const n = nfmt;
   box.querySelector("#rbody").innerHTML = `<div class="kps">${[[n(r.j) + "/" + n(r.N), t("kNamaz")], [n(r.q), t("kQaza"), r.q > 0], [n(r.azPct) + "%", t("kAzkar")], [n(r.hrs), t("kMur")], [n(r.qd) + "/" + n(r.cd), t("kQuran")]].map(([v, l, bad]) => `<div class="kp"><b class="${bad ? "bad" : ""}">${esc(v)}</b><span>${esc(l)}</span></div>`).join("")}</div>
     <div class="sum">${secs.map(sec => { let h = `<h3>${esc(sec.h)}</h3>`, ul = false; sec.items.forEach(x => { if (x.k === "li" && !ul) { h += "<ul>"; ul = true; } if (x.k !== "li" && ul) { h += "</ul>"; ul = false; } h += x.k === "li" ? `<li>${esc(x.t)}</li>` : x.k === "day" ? `<h4>${esc(x.t)}</h4>` : x.k === "lab" ? `<p><span class="lb">${esc(x.l)}:</span> ${esc(x.t)}</p>` : `<p>${esc(x.t)}</p>`; }); return h + (ul ? "</ul>" : ""); }).join("")}</div>
@@ -526,7 +528,7 @@ async function reportInto(box, who) {
     const msg = box.querySelector("#pdfMsg"), btn = box.querySelector("#bPdf"); msg.textContent = t("pdfDraw"); btn.disabled = true;
     try {
       const rUr = periodData(A.per, A.anchor, days, extra);
-      const blob = await Promise.race([drawPdf({ per: A.per, anchor: A.anchor, name: who.name, age: who.age, shaikh: who.shaikhName, bait: who.bait, cur: who.cur, r: rUr, secs: summary(rUr, "ur", who.cur, who.sifat), hadj: A.me?.p?.hadj }),
+      const blob = await Promise.race([drawPdf({ per: A.per, anchor: A.anchor, name: who.name, age: who.age, shaikh: who.shaikhName, bait: who.bait, cur: who.cur, r: rUr, secs: summary(rUr, "ur", who.cur, who.sifat("ur")), hadj: A.me?.p?.hadj }),
         new Promise((_, rej) => setTimeout(() => rej(new Error("Preparing pages timed out")), 60000))]);
       const { start, n: cnt } = range(A.per, A.anchor);
       const fname = `Sulook-report_${start}_to_${addD(start, cnt - 1)}.pdf`;
@@ -545,7 +547,7 @@ const baitText = p => p?.baitDate ? (() => { const y = (Date.now() - pd(p.baitDa
 function vReport() {
   const v = shell(t("tReport"), `<div id="rep"></div>`);
   const p = A.me.p;
-  reportInto(v.querySelector("#rep"), { uid: uidMe(), name: p.name || A.me.name, age: p.age, bait: p.baitDate ? ud(pd(p.baitDate).getFullYear()) : "", shaikhName: A.shaikh?.name || "", cur: cur(), guide: A.guide, sifat: sifatOf(cur()) });
+  reportInto(v.querySelector("#rep"), { uid: uidMe(), name: p.name || A.me.name, age: p.age, bait: p.baitDate ? ud(pd(p.baitDate).getFullYear()) : "", shaikhName: A.shaikh?.name || "", cur: cur(), guide: A.guide, sifat: l => sifatOf(cur(), l) });
 }
 
 /* ================= SAALIK: AHWAAL ================= */
@@ -565,7 +567,7 @@ async function vAhwaal() {
     const text = v.querySelector("#aTxt").value.trim(); if (!text) return;
     v.querySelector("#aSend").disabled = true;
     let sumTxt = "";
-    if (v.querySelector("#aAtt").checked) { const days = await loadRange(uid, "2w", today()); const r = periodData("2w", today(), days, A.guide?.mam?.extra || []); sumTxt = rangeTitle("2w", today(), "ur") + "\n\n" + summaryText(summary(r, "ur", cur(), sifatOf(cur()))); }
+    if (v.querySelector("#aAtt").checked) { const days = await loadRange(uid, "2w", today()); const r = periodData("2w", today(), days, A.guide?.mam?.extra || []); sumTxt = rangeTitle("2w", today(), "ur") + "\n\n" + summaryText(summary(r, "ur", cur(), sifatOf(cur(), "ur"))); }
     const now = Date.now();
     const p = A.be.add(`users/${uid}/ahwaal`, { shaikhId: A.me.shaikhId, at: now, text, summary: sumTxt, reply: "", replyAt: 0 });
     await Promise.race([p, new Promise(r => setTimeout(r, 2500))]);
@@ -603,7 +605,7 @@ function vProfile() {
       <label class="f"><span>${t("remE")}</span><input type="time" id="rE" value="${esc(rem.e || "")}"></label>
       <label class="f"><span>${t("remK")}</span><input type="time" id="rK" value="${esc(rem.k || "")}"></label></div>
       <button class="btn sm" id="rSave" style="margin-top:10px">${t("remSave")}</button><span class="hint" id="rMsg"></span></div>
-    ${!A.me.shaikhId ? `<div class="card sec"><h2 class="h2">${t("mySifatH")}</h2><p class="hint">${t("mySifatHint")}</p>${S.map((x, i) => `<details class="sf"${i === cur() ? " open" : ""}><summary>${i + 1}. ${esc(sn(i, L()))}</summary><textarea data-sf="${i}">${esc((p.sifat || {})[i] || "")}</textarea></details>`).join("")}</div>` : ""}
+    ${!A.me.shaikhId ? `<div class="card sec"><h2 class="h2">${t("mySifatH")}</h2><p class="hint">${t("mySifatHint")}</p>${S.map((x, i) => `<details class="sf"${i === cur() ? " open" : ""}><summary>${i + 1}. ${esc(sn(i, L()))}</summary><textarea data-sf="${i}" placeholder="${esc(defSifat(i, L()))}">${esc((p.sifat || {})[i] || "")}</textarea></details>`).join("")}</div>` : ""}
     <div class="card sec">${sizeSel("fs")}</div>
     ${accountCard()}`);
   bindSize(v, "fs"); bindAccount(v);
@@ -724,12 +726,12 @@ async function vSaalik(uid, tab) {
     const cms = await A.be.list(`users/${uid}/comments`, { gte: from }).catch(() => []); const cm = Object.fromEntries(cms.map(x => [x.id, x.text]));
     if (my !== A.seq) return;
     const rows = ds.filter(x => x.kai || x.muh).sort((a, b) => a.id < b.id ? 1 : -1);
-    const sf = (A.myShaikh?.sifat || {})[c];
+    const sf = shSifat(c);
     sb.innerHTML = (sf ? `<div class="sifat"><b>${t("sifatOf")} ${esc(sn(c, L()))}:</b> ${esc(sf)}</div>` : "") + (rows.length ? rows.map(x => `<div class="letter"><div class="lb">${esc(dayName(x.id, L()))}</div>${x.kai ? `<p><span class="lb">${t("kaiH")}:</span> ${esc(x.kai)}</p>` : ""}${x.muh ? `<p><span class="lb">${t("muhH")}:</span> ${esc(x.muh)}</p>` : ""}
       <label class="f"><span>${t("comment")}</span><textarea data-cd="${esc(x.id)}" style="min-height:70px">${esc(cm[x.id] || "")}</textarea></label><button class="btn sm" data-cs="${esc(x.id)}" style="margin-top:6px">${t("saveNote")}</button></div>`).join("") : `<p class="empty">—</p>`);
     on(sb, "[data-cs]", "click", async (e, b) => { const id = b.dataset.cs, txt = sb.querySelector(`[data-cd="${id}"]`).value.trim(); await save(`users/${uid}/comments/${id}`, { text: txt, at: Date.now() }, false); });
   } else if (tab === "report") {
-    reportInto(sb, { uid, name: p.name || u.name, age: p.age, bait: p.baitDate ? ud(pd(p.baitDate).getFullYear()) : "", shaikhName: A.myShaikh?.name || "", cur: c, guide: u.guide, sifat: (A.myShaikh?.sifat || {})[c] || "" });
+    reportInto(sb, { uid, name: p.name || u.name, age: p.age, bait: p.baitDate ? ud(pd(p.baitDate).getFullYear()) : "", shaikhName: A.myShaikh?.name || "", cur: c, guide: u.guide, sifat: l => shSifat(c, l) });
   } else if (tab === "guide") {
     const g = JSON.parse(JSON.stringify(u.guide || { cur: c, history: [], mam: { dur: 100, ist: 100, extra: [] }, plan: [{ s: c, m: 30 }] }));
     g.mam = g.mam || { dur: 100, ist: 100, extra: [] }; g.mam.extra = g.mam.extra || []; g.plan = g.plan || [{ s: c, m: 30 }]; g.history = g.history || [];
@@ -764,7 +766,7 @@ async function vShaikhSettings() {
     <div class="card sec"><label class="f" style="margin:0"><span>${t("shaikhName")}</span><input type="text" id="sn" value="${esc(s.name || "")}"></label></div>
     <div class="card sec"><h2 class="h2">${t("noticeH")}</h2><textarea id="nt">${esc(s.notice || "")}</textarea><button class="btn sm pri" id="ns" style="margin-top:8px">${t("saveNotice")}</button></div>
     <div class="card sec"><h2 class="h2">${t("sifatNiyH")}</h2><p class="hint">${t("sifatHint")} ${t("sifatNiyHint")}</p>${S.map((x, i) => { const n = (s.niyyat || {})[i] || {}; return `<details class="sf"><summary>${i + 1}. ${esc(sn(i, L()))}${(s.sifat || {})[i] ? " ✓" : ""}</summary>
-      <label class="f"><span>${t("sifatOf")} ${esc(sn(i, L()))}</span><textarea data-sf="${i}" style="min-height:70px">${esc((s.sifat || {})[i] || "")}</textarea></label>
+      <label class="f"><span>${t("sifatOf")} ${esc(sn(i, L()))}</span><textarea data-sf="${i}" style="min-height:70px" placeholder="${esc(defSifat(i, L()))}">${esc((s.sifat || {})[i] || "")}</textarea></label>
       <label class="f"><span>${t("niyUr")}</span><textarea data-nu="${i}" dir="rtl" style="min-height:90px" placeholder="${esc(NIY[i].ur)}">${esc(n.ur || "")}</textarea></label>
       <label class="f"><span>${t("niyRo")}</span><textarea data-nr="${i}" dir="ltr" style="min-height:90px" placeholder="${esc(NIY[i].ro)}">${esc(n.ro || "")}</textarea></label></details>`; }).join("")}<button class="btn pri" id="ss" style="margin-top:10px">${t("saveSifat")}</button></div>
     <div class="card sec">${sizeSel("fs")}</div>

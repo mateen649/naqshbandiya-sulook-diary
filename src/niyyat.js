@@ -67,3 +67,46 @@ export const NIY = [
 // words a speech engine reads more reliably
 export const speakable = s => String(s || "").replace(/ﷺ/g, " صلی اللہ علیہ وسلم ").replace(/[«»"…]/g, " ").replace(/\s+/g, " ").trim();
 export const hiFallback = i => NIY[i]?.hi || `अब मुराक़बा ${SPOKEN[i][1]} की नीयत करें`;
+
+// The sifat (quality) each sabaq is to develop, shown above the muhasaba.
+// Lataif 1-7, Ahadiyat, Mashrab-e-Qalb, Aqrabiyat, Muhabbat, Qaus, Zahir, Batin and the Haqaiq of love follow
+// "35 Lessons of the Naqshbandi Mujaddidi Tariqah" and the Urdu lesson books; the rest are drawn from the meaning of the muraqaba.
+// A Shaikh's own sifat (Settings) always takes their place.
+export const SIFAT = [
+  ["غفلت، دنیا کی محبت اور شہوت سے بچنا؛ اللہ کی محبت اور سنت کی پیروی کا شوق", "Ghaflat, dunya ki mohabbat aur shehwat se bachna; Allah ki mohabbat aur Sunnat ki pairwi ka shauq"],
+  ["غصے کے بجائے صبر، حلم اور نرمی", "Ghusse ke bajaye sabr, hilm aur narmi"],
+  ["حرص و لالچ کے بجائے قناعت، اور اللہ کی راہ میں خرچ کرنا", "Hirs o laalach ke bajaye qana'at, aur Allah ki raah mein kharch karna"],
+  ["حسد اور بخل سے بیزاری؛ دوسروں کی خیر پر خوش ہونا", "Hasad aur bukhl se bezaari; doosron ki khair par khush hona"],
+  ["فخر و تکبر کے بجائے تواضع اور عاجزی", "Fakhr o takabbur ke bajaye tawazo aur aajizi"],
+  ["نفس کی سرکشی اور انانیت کے بجائے نفس کی مخالفت اور عاجزی", "Nafs ki sarkashi aur anaaniyat ke bajaye nafs ki mukhalifat aur aajizi"],
+  ["جسم کا ہر عضو اللہ کی یاد میں؛ ہر عضو کو گناہ سے بچانا", "Jism ka har uzw Allah ki yaad mein; har uzw ko gunah se bachana"],
+  ["دل سے غیر اللہ کی نفی؛ صرف اللہ کی رضا، محبت اور معرفت مقصود", "Dil se ghair-Allah ki nafi; sirf Allah ki raza, mohabbat aur ma'rifat maqsood"],
+  ["زبان کی حفاظت؛ غیبت، جھوٹ اور فضول گوئی سے بچنا", "Zubaan ki hifazat; ghibat, jhoot aur fuzool-goi se bachna"],
+  ["خیالات کی کثرت کے بجائے یکسوئی؛ دل کی توجہ صرف اللہ کی طرف", "Khayalaat ki kasrat ke bajaye yaksoi; dil ki tawajjuh sirf Allah ki taraf"],
+  ["ہر کام کو اللہ کی طرف سے دیکھنا اور تقدیر پر راضی رہنا", "Har kaam ko Allah ki taraf se dekhna aur taqdeer par raazi rehna"],
+  ["اللہ کی صفات (حیات، علم، قدرت) کا استحضار اور اسی پر توکل", "Allah ki sifaat (hayaat, ilm, qudrat) ka istehzaar aur usi par tawakkul"],
+  ["ہر حال میں اللہ کی حضوری کا دھیان", "Har haal mein Allah ki huzoori ka dhyaan"],
+  ["اللہ کو ہر نقص اور مثال سے پاک ماننا (تنزیہ)", "Allah ko har naqs aur misaal se paak maanna (tanzeeh)"],
+  ["تمام اچھی صفات کو اتباعِ سنت میں جمع کرنا", "Tamaam achhi sifaat ko ittiba-e-Sunnat mein jama karna"],
+  ["اللہ ہر لمحہ ساتھ ہے؛ حیا، اور تنہائی میں بھی گناہ سے بچنا", "Allah har lamha saath hai; haya, aur tanhaai mein bhi gunah se bachna"],
+  ["اللہ کی قربت کا استحضار؛ دنیاوی خیالات سے کٹ کر اسی میں محو رہنا", "Allah ki qurbat ka istehzaar; dunyawi khayalaat se kat kar usi mein mehw rehna"],
+  ["اللہ کی محبت کو ہر محبت پر غالب رکھنا", "Allah ki mohabbat ko har mohabbat par ghaalib rakhna"],
+  ["اللہ کی محبت میں اضافہ؛ اس کی رضا کو اپنی خواہش پر ترجیح", "Allah ki mohabbat mein izafa; uski raza ko apni khwahish par tarjeeh"],
+  ["صبر و شکر اور یقین؛ حرص، تکبر اور حسد کا ازالہ؛ «میں» کا مٹنا", "Sabr o shukr aur yaqeen; hirs, takabbur aur hasad ka izaala; \"main\" ka mitna"],
+  ["ہر چیز میں اللہ کی قدرت دیکھنا اور دل کو مخلوق سے بے تعلق رکھنا", "Har cheez mein Allah ki qudrat dekhna aur dil ko makhlooq se be-ta'alluq rakhna"],
+  ["بشری تقاضوں (کھانا، نیند، غصہ) میں اعتدال؛ فرشتوں جیسی پاکیزگی", "Bashari taqazon (khana, neend, ghussa) mein e'tidaal; farishton jaisi paakeezgi"],
+  ["اتباعِ سنت میں کمال؛ ظاہر و باطن میں شریعت کی پابندی", "Ittiba-e-Sunnat mein kamaal; zaahir o baatin mein Shariat ki paabandi"],
+  ["دین کی دعوت اور خیر خواہی کا جذبہ؛ کامل اتباع", "Deen ki da'wat aur khair-khwahi ka jazba; kaamil ittiba"],
+  ["عزیمت پر عمل؛ مشکلات میں ثابت قدمی", "Azeemat par amal; mushkilaat mein saabit-qadmi"],
+  ["ہر حال میں کامل توجہ الی اللہ", "Har haal mein kaamil tawajjuh ilallah"],
+  ["تلاوت میں حضوری، تدبر اور عمل", "Tilawat mein huzoori, tadabbur aur amal"],
+  ["نماز میں خشوع و خضوع", "Namaz mein khushu o khuzu"],
+  ["عبادت میں اخلاص؛ صرف اللہ کی بندگی", "Ibadat mein ikhlaas; sirf Allah ki bandagi"],
+  ["اللہ سے دوستی (خلّت) اور اس کی صفات سے محبت", "Allah se dosti (khullat) aur uski sifaat se mohabbat"],
+  ["خالص محبتِ الٰہی", "Khaalis mohabbat-e-ilaahi"],
+  ["رسول اللہ ﷺ کی گہری محبت", "Rasoolullah ﷺ ki gehri mohabbat"],
+  ["آپ ﷺ کی ذاتِ مبارکہ سے محبت", "Aap ﷺ ki zaat-e-mubaraka se mohabbat"],
+  ["خالص محبت جس میں کوئی غرض نہ ہو", "Khaalis mohabbat jis mein koi gharaz na ho"],
+  ["انتہائی عاجزی اور فنائیت", "Intihaai aajizi aur fanaaiyat"],
+];
+export const defSifat = (i, l) => (SIFAT[i] || [])[l === "ur" ? 0 : 1] || "";
