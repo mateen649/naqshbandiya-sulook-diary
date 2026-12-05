@@ -53,6 +53,15 @@ public class AnnounceService extends Service implements TextToSpeech.OnInitListe
 
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
+        // a new announcement: forget everything from the previous one (the service may be reused)
+        handler.removeCallbacksAndMessages(null);
+        try { if (tts != null) { tts.stop(); tts.shutdown(); } } catch (Exception ignored) {}
+        try { if (player != null) player.release(); } catch (Exception ignored) {}
+        try { if (wakeLock != null && wakeLock.isHeld()) wakeLock.release(); } catch (Exception ignored) {}
+        tts = null; player = null; wakeLock = null;
+        ttsInit = false; ttsReady = false; bellDone = false; finished = false; speaking = false; attempt = 0;
+        ur = ""; hi = ""; en = ""; title = ""; mode = "ur"; voiceName = "";
+        getSharedPreferences(PREFS, MODE_PRIVATE).edit().putLong("lastStart", System.currentTimeMillis()).apply();
         if (intent != null) {
             ur = str(intent, "ur"); hi = str(intent, "hi"); en = str(intent, "en");
             title = str(intent, "title"); mode = str(intent, "mode"); voiceName = str(intent, "voice");
@@ -112,6 +121,7 @@ public class AnnounceService extends Service implements TextToSpeech.OnInitListe
 
     @Override
     public void onInit(int status) {
+        if (finished) return;
         ttsInit = true;
         ttsReady = status == TextToSpeech.SUCCESS;
         if (!ttsReady) save("", "speech engine not available (" + status + ")");

@@ -309,11 +309,26 @@ function step() {
   while (run.on && over >= 0) {
     const k = run.i, s = run.plan[k].s, last = k >= run.plan.length - 1;
     logMinutes(s, segMs(k));
-    if (!rang) { rang = true; if (!N.isNative) playNow(last ? null : run.plan[k + 1].s); }
+    if (!rang) {
+      rang = true; const next = last ? null : run.plan[k + 1].s;
+      if (!N.isNative) playNow(next);
+      else if (over < 60000) checkAlarmPlayed(Date.now() - over, next); // only when the app was open at that moment
+    }
     if (last) { finish(true); return; }
     run.i++; run.acc = over; run.t0 = Date.now(); over = elapsed() - segMs(run.i);
   }
   persistRun(); drawDial(); if (location.hash === "#timer") { renderPlan(); showNiyyat(); }
+}
+// safety net while the app is open: if the native alarm has not played within a few seconds
+// of the sabaq ending, play the bell and niyyat from here and say so
+function checkAlarmPlayed(endAt, next) {
+  setTimeout(async () => {
+    const last = await N.lastPlayed();
+    if (last >= endAt - 3000) return;
+    playNow(next);
+    const exact = await N.alarmExact();
+    toast(A.lang === "ur" ? (exact ? "الارم نے آواز نہیں دی؛ ایپ نے چلا دی" : "درست وقت کی الارم کی اجازت بند ہے؛ ایپ نے چلا دی") : (exact ? "The alarm did not sound; the app played it" : "Exact alarms are not allowed; the app played it"));
+  }, 6000);
 }
 function startRun() {
   run.plan = plan().map(x => ({ s: +x.s, m: Math.max(1, +x.m || 1) })); if (!run.plan.length) return;

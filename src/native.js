@@ -117,6 +117,9 @@ export async function cancelSegments() {
   try { await Alarm.cancel(); } catch (e) {}
   try { const l = await P("ln"); await l.cancel({ notifications: MUR_IDS.map(id => ({ id })) }); } catch (e) {}
 }
+// when did the native player last start? (used to check the alarm really played)
+export async function lastPlayed() { if (!isNative) return 0; try { const r = await Alarm.status(); return r.lastStart || 0; } catch (e) { return 0; } }
+export async function alarmExact() { if (!isNative) return true; try { const r = await Alarm.status(); return r.exact !== false; } catch (e) { return true; } }
 // bell + niyyat right now (start of the sitting), through the same native player
 export async function playAnnounce(item, mode, voice) { if (!isNative) return; try { await Alarm.test({ ...item, mode, voice: voice ?? chosenVoice() }); } catch (e) { lastErr = String(e && (e.message || e)); bell(1); } }
 // plays the real end-of-sabaq announcement now and reports the voice used

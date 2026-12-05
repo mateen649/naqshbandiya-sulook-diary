@@ -136,6 +136,7 @@ public class MuraqabaAlarmPlugin extends Plugin {
         r.put("voice", p.getString("lastVoice", ""));
         r.put("error", p.getString("lastError", ""));
         r.put("at", p.getLong("lastAt", 0));
+        r.put("lastStart", p.getLong("lastStart", 0));
         r.put("exact", exactAllowed(am));
         call.resolve(r);
     }
