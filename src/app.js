@@ -1,6 +1,7 @@
 import { S, NZ, CK, SPOKEN, DAYS, T, dk, pd, addD, today, ud, esc, normDay, dayHas, hijri } from "./data.js";
 import { backend, hasFirebase } from "./backend.js";
 import * as N from "./native.js";
+import { NIY, speakable, hiFallback } from "./niyyat.js";
 import { range, shift, rangeTitle, periodData, summary, summaryText, drawPdf, sn, dayName } from "./report.js";
 
 /* ---------------- state ---------------- */
@@ -275,43 +276,50 @@ async function logMinutes(s, ms) {
   saveDay(uid, k);
 }
 const annMode = () => { const a = A.me?.p?.ann; return a === "en" || a === "off" ? a : "ur"; };
-const urLine = s => "مراقبہ " + SPOKEN[s][0] + " کا وقت ختم ہو چکا ہے";
-const hiLine = s => "मुराक़बा " + SPOKEN[s][1] + " का वक़्त ख़त्म हो चुका है";
-const enLine = s => "The time for muraqaba of " + sn(s, "en") + " has ended";
-async function announce(s) {
-  const mode = annMode(); if (mode === "off") return "off";
-  const en = { lang: "en-US", text: "The time for muraqaba of " + sn(s, "en") + " has ended" };
-  if (mode === "en") return N.speakFirst([en]);
-  const ur = urLine(s), hi = "मुराक़बा " + SPOKEN[s][1] + " का वक़्त ख़त्म हो चुका है";
-  return N.speakFirst([{ lang: "ur-PK", text: ur }, { lang: "ur-IN", text: ur }, { lang: "ur", text: ur }, { lang: "hi-IN", text: hi }, en]);
+/* niyyat: the Shaikh's own text if he wrote one, otherwise the app's */
+const niyText = (i, l) => { const o = (A.shaikh?.niyyat || A.myShaikh?.niyyat || {})[i] || {}; return (l === "ur" ? o.ur : o.ro) || (l === "ur" ? NIY[i]?.ur : NIY[i]?.ro) || ""; };
+// what is spoken: the niyyat of the sabaq that is starting, or a closing line after the last
+function voiceItem(next) {
+  if (next == null) return { title: "آج کا مراقبہ مکمل ہوا", ur: "آج کا مراقبہ مکمل ہوا", hi: "आज का मुराक़बा मुकम्मल हुआ", en: "Your muraqaba sitting is complete" };
+  const own = (A.shaikh?.niyyat || {})[next]?.ur;
+  const ur = NIY[next]?.zikr ? "اب " + SPOKEN[next][0] + " کا سبق شروع کریں" : speakable(niyText(next, "ur"));
+  return { title: "اب: " + sn(next, "ur"), ur, hi: own ? "अब मुराक़बा " + SPOKEN[next][1] + " की नीयत करें" : hiFallback(next), en: "Now begin the muraqaba of " + sn(next, "en") };
 }
+async function announce(next) {
+  const mode = annMode(); if (mode === "off") return "off";
+  const it = voiceItem(next), en = { lang: "en-US", text: it.en };
+  if (mode === "en") return N.speakFirst([en]);
+  return N.speakFirst([{ lang: "ur-PK", text: it.ur }, { lang: "ur-IN", text: it.ur }, { lang: "ur", text: it.ur }, { lang: "hi-IN", text: it.hi }, en]);
+}
+// bell, then the niyyat: natively on the phone (works locked, on alarm volume), in the page otherwise
+function playNow(next) { if (N.isNative) N.playAnnounce(voiceItem(next), annMode()); else { N.bell(1); setTimeout(() => announce(next), 2600); } }
 function scheduleRest() {
   const items = []; let at = Date.now() + (segMs(run.i) - elapsed());
   for (let k = run.i; k < run.plan.length; k++) {
     if (k > run.i) at += segMs(k);
-    const s = run.plan[k].s, last = k === run.plan.length - 1;
-    items.push({ at, title: urLine(s), ur: urLine(s), hi: hiLine(s), en: enLine(s) });
+    const next = k + 1 < run.plan.length ? run.plan[k + 1].s : null;
+    items.push({ at, ...voiceItem(next) });
   }
   N.scheduleSegments(items, annMode());
 }
 function step() {
-  if (run.pre) { if (Date.now() >= run.pre) { run.pre = 0; run.t0 = Date.now(); N.bell(1); scheduleRest(); persistRun(); } drawDial(); return; }
+  if (run.pre) { if (Date.now() >= run.pre) { run.pre = 0; run.t0 = Date.now(); playNow(run.plan[0].s); scheduleRest(); persistRun(); } drawDial(); return; }
   if (!run.on || run.paused) return drawDial();
   let over = elapsed() - segMs(run.i), rang = false;
   while (run.on && over >= 0) {
     const k = run.i, s = run.plan[k].s, last = k >= run.plan.length - 1;
     logMinutes(s, segMs(k));
-    if (!rang) { rang = true; if (!N.isNative) { N.bell(1); setTimeout(() => announce(s), 2600); } }
+    if (!rang) { rang = true; if (!N.isNative) playNow(last ? null : run.plan[k + 1].s); }
     if (last) { finish(true); return; }
     run.i++; run.acc = over; run.t0 = Date.now(); over = elapsed() - segMs(run.i);
   }
-  persistRun(); drawDial(); if (location.hash === "#timer") renderPlan();
+  persistRun(); drawDial(); if (location.hash === "#timer") { renderPlan(); showNiyyat(); }
 }
 function startRun() {
   run.plan = plan().map(x => ({ s: +x.s, m: Math.max(1, +x.m || 1) })); if (!run.plan.length) return;
   N.primeAudio();
   Object.assign(run, { on: true, paused: false, i: 0, acc: 0, done: false, t0: Date.now(), pre: A.me.p.quiet ? Date.now() + 10000 : 0 });
-  if (!run.pre) { N.bell(1); scheduleRest(); }
+  if (!run.pre) { playNow(run.plan[0].s); scheduleRest(); }
   N.keepAwake(true); clearInterval(tick); tick = setInterval(step, 300); persistRun(); vTimer();
 }
 function finish(done) { clearInterval(tick); run.on = false; run.paused = false; run.pre = 0; run.done = done; N.keepAwake(false); N.cancelSegments(); persistRun(); if (location.hash === "#timer") vTimer(); }
@@ -350,6 +358,7 @@ function vTimer() {
   const v = shell(t("tTimer"), `<div class="tgrid"><div>
       <div class="dial"><svg id="dsvg" aria-hidden="true"></svg><div class="dc"><div class="nm" id="dName"></div><div class="tm" id="dTime">00:00</div><div class="st" id="dStat"></div></div></div>
       <div class="ctl">${run.on ? `<button class="btn" id="bPause">${run.paused ? t("resume") : t("pause")}</button><button class="btn" id="bStop">${t("stop")}</button>` : `<button class="btn pri" id="bStart">${t("start")}</button>`}</div>
+      <div class="niy" id="niy"></div>
       <div id="alarmBox"></div>
       <p class="note">${t("screenNote")}</p></div>
     <div><h2 class="h2">${t("planH")}</h2><p class="hint">${t("planHint")}</p><div class="plan" id="plan"></div>
@@ -357,7 +366,7 @@ function vTimer() {
       <label class="ckl" style="margin-top:8px"><input type="checkbox" id="bQuiet"${A.me.p.quiet ? " checked" : ""}> <span>${t("quiet")}</span></label>
       <button class="btn sm" id="bTest" style="margin-top:6px">${t("testVoice")}</button><p class="hint" id="vMsg"></p></div></div>`);
   renderPlan(); dialRO?.disconnect(); dialRO = new ResizeObserver(drawDial); dialRO.observe(v.querySelector("#dsvg"));
-  const setPlan = P => { saveMe({ p: { ...A.me.p, plan: P } }); renderPlan(); drawDial(); };
+  const setPlan = P => { saveMe({ p: { ...A.me.p, plan: P } }); renderPlan(); drawDial(); showNiyyat(); };
   v.querySelector("#plan").addEventListener("change", e => { const k = +e.target.dataset.k, P = plan().map(x => ({ ...x })); if (e.target.classList.contains("ps")) P[k].s = +e.target.value; if (e.target.classList.contains("pm")) P[k].m = Math.max(1, Math.min(240, +e.target.value || 1)); setPlan(P); });
   v.querySelector("#plan").addEventListener("click", e => { const b = e.target.closest(".x"); if (!b || run.on) return; const P = plan().map(x => ({ ...x })); P.splice(+b.dataset.k, 1); setPlan(P); });
   v.querySelector("#bAdd").onclick = () => { const P = plan().map(x => ({ ...x })); P.push({ s: Math.min(34, (P.length ? +P[P.length - 1].s : -1) + 1), m: 10 }); setPlan(P); };
@@ -372,14 +381,20 @@ function vTimer() {
     box.querySelector("#bAlarm").onclick = async () => { await N.askExactAlarm(); setTimeout(() => { if (location.hash === "#timer") vTimer(); }, 1500); };
   });
   v.querySelector("#bTest").onclick = () => testVoice(v.querySelector("#vMsg"));
-  drawDial();
+  drawDial(); showNiyyat();
+}
+function showNiyyat() {
+  const el = document.getElementById("niy"); if (!el) return;
+  const P = run.on ? run.plan : plan(), c = P[run.on ? run.i : 0]; if (!c || run.done) { el.innerHTML = ""; return; }
+  el.innerHTML = `<b>${t("niyyatOf")} ${esc(sn(c.s, L()))}</b><p>${esc(niyText(c.s, L()))}</p>`;
 }
 
 async function testVoice(m) {
     m.textContent = t("testing");
     let used, info;
-    if (N.isNative) { const s = cur(); const st = await N.testAnnounce({ title: urLine(s), ur: urLine(s), hi: hiLine(s), en: enLine(s) }, annMode()).catch(e => ({ voice: "", error: String(e && (e.message || e)) })); used = annMode() === "off" ? "off" : st.voice ? (st.voice === "ur" ? "ur-PK" : st.voice) : null; info = st; }
-    else { N.primeAudio(); N.bell(1); await new Promise(r => setTimeout(r, 2600)); used = await announce(cur()); info = N.voiceInfo(); }
+    const first = (plan()[0] || { s: cur() }).s;
+    if (N.isNative) { const st = await N.testAnnounce(voiceItem(first), annMode()).catch(e => ({ voice: "", error: String(e && (e.message || e)) })); used = annMode() === "off" ? "off" : st.voice ? (st.voice === "ur" ? "ur-PK" : st.voice) : null; info = st; }
+    else { N.primeAudio(); N.bell(1); await new Promise(r => setTimeout(r, 2600)); used = await announce(first); info = N.voiceInfo(); }
     const U = A.lang === "ur";
     if (used === "off") { m.textContent = ""; return; }
     if (!used) {
@@ -487,7 +502,8 @@ function vProfile() {
     <div class="card sec"><h2 class="h2">${t("langH")}</h2><div class="grid2">
       <label class="f"><span>${t("lang")}</span><select id="lng"><option value="ur"${A.lang === "ur" ? " selected" : ""}>اردو</option><option value="en"${A.lang === "en" ? " selected" : ""}>English</option></select></label>
       <label class="f"><span>${t("annLang")}</span><select id="ann"><option value="ur">اردو</option><option value="en">English</option><option value="off">${t("annOff")}</option></select></label>
-      <label class="f"><span>${t("hijriAdj")}</span><select id="hadj">${[-2, -1, 0, 1, 2].map(x => `<option value="${x}"${(+p.hadj || 0) === x ? " selected" : ""}>${x > 0 ? "+" : ""}${nfmt(x)} ${t("days")} · ${esc(hijri(today(), L(), x))}</option>`).join("")}</select></label></div></div>
+      <label class="f"><span>${t("hijriAdj")}</span><select id="hadj">${[-2, -1, 0, 1, 2].map(x => `<option value="${x}"${(+p.hadj || 0) === x ? " selected" : ""}>${x > 0 ? "+" : ""}${nfmt(x)} ${t("days")} · ${esc(hijri(today(), L(), x))}</option>`).join("")}</select></label></div>
+      <div class="sec" id="voiceBox"><h3 class="lb">${t("voiceH")}</h3><p class="hint">${t("voiceHint")}</p><button class="btn sm" id="vList">${t("voiceChoose")}</button><div id="vRows"></div></div></div>
     <div class="card sec"><h2 class="h2">${t("remH")}</h2><div class="grid2">
       <label class="f"><span>${t("remM")}</span><input type="time" id="rM" value="${esc(rem.m || "")}"></label>
       <label class="f"><span>${t("remE")}</span><input type="time" id="rE" value="${esc(rem.e || "")}"></label>
@@ -498,6 +514,7 @@ function vProfile() {
     ${accountCard()}`);
   bindSize(v, "fs"); bindAccount(v);
   v.querySelector("#ann").value = annMode();
+  v.querySelector("#vList").onclick = () => voicePicker(v.querySelector("#vRows"));
   v.querySelector("#hadj").onchange = e => saveMe({ p: { ...A.me.p, hadj: +e.target.value } });
   ["name", "age", "city", "work", "family", "baitDate", "prevSilsila", "health", "about"].forEach(id => { const el = v.querySelector("#" + id); el.addEventListener("input", () => { const np = { ...A.me.p, [id]: el.value }; const patch = { p: np }; if (id === "name") patch.name = el.value; saveMe(patch); }); });
   v.querySelector("#ann").onchange = e => saveMe({ p: { ...A.me.p, ann: e.target.value } });
@@ -637,7 +654,10 @@ async function vShaikhSettings() {
     <div class="card"><h2 class="h2">${t("myCode")}</h2><div class="code" id="cd">${esc(s.code || "—")}</div><p class="hint">${t("codeHint")}</p><button class="btn sm" id="nc">${t("newCode")}</button></div>
     <div class="card sec"><label class="f" style="margin:0"><span>${t("shaikhName")}</span><input type="text" id="sn" value="${esc(s.name || "")}"></label></div>
     <div class="card sec"><h2 class="h2">${t("noticeH")}</h2><textarea id="nt">${esc(s.notice || "")}</textarea><button class="btn sm pri" id="ns" style="margin-top:8px">${t("saveNotice")}</button></div>
-    <div class="card sec"><h2 class="h2">${t("sifatH")}</h2><p class="hint">${t("sifatHint")}</p>${S.map((x, i) => `<details class="sf"><summary>${i + 1}. ${esc(sn(i, L()))}${(s.sifat || {})[i] ? " ✓" : ""}</summary><textarea data-sf="${i}">${esc((s.sifat || {})[i] || "")}</textarea></details>`).join("")}<button class="btn pri" id="ss" style="margin-top:10px">${t("saveSifat")}</button></div>
+    <div class="card sec"><h2 class="h2">${t("sifatNiyH")}</h2><p class="hint">${t("sifatHint")} ${t("sifatNiyHint")}</p>${S.map((x, i) => { const n = (s.niyyat || {})[i] || {}; return `<details class="sf"><summary>${i + 1}. ${esc(sn(i, L()))}${(s.sifat || {})[i] ? " ✓" : ""}</summary>
+      <label class="f"><span>${t("sifatOf")} ${esc(sn(i, L()))}</span><textarea data-sf="${i}" style="min-height:70px">${esc((s.sifat || {})[i] || "")}</textarea></label>
+      <label class="f"><span>${t("niyUr")}</span><textarea data-nu="${i}" dir="rtl" style="min-height:90px" placeholder="${esc(NIY[i].ur)}">${esc(n.ur || "")}</textarea></label>
+      <label class="f"><span>${t("niyRo")}</span><textarea data-nr="${i}" dir="ltr" style="min-height:90px" placeholder="${esc(NIY[i].ro)}">${esc(n.ro || "")}</textarea></label></details>`; }).join("")}<button class="btn pri" id="ss" style="margin-top:10px">${t("saveSifat")}</button></div>
     <div class="card sec">${sizeSel("fs")}</div>
     ${accountCard()}`);
   bindSize(v, "fs"); bindAccount(v);
@@ -651,7 +671,13 @@ async function vShaikhSettings() {
   };
   v.querySelector("#sn").oninput = e => { s.name = e.target.value; later("sn", () => { save("shaikhs/" + uid, { name: s.name }); if (s.code) save("codes/" + s.code, { shaikhId: uid, name: s.name }, false, true); }); };
   v.querySelector("#ns").onclick = () => { s.notice = v.querySelector("#nt").value.trim(); save("shaikhs/" + uid, { notice: s.notice }); };
-  v.querySelector("#ss").onclick = () => { const sf = {}; v.querySelectorAll("[data-sf]").forEach(ta => { if (ta.value.trim()) sf[ta.dataset.sf] = ta.value.trim(); }); s.sifat = sf; save("shaikhs/" + uid, { sifat: sf }); };
+  v.querySelector("#ss").onclick = () => {
+    const sf = {}, ny = {};
+    v.querySelectorAll("[data-sf]").forEach(ta => { if (ta.value.trim()) sf[ta.dataset.sf] = ta.value.trim(); });
+    S.forEach((x, i) => { const u = v.querySelector(`[data-nu="${i}"]`).value.trim(), r = v.querySelector(`[data-nr="${i}"]`).value.trim(); if (u || r) ny[i] = { ur: u, ro: r }; });
+    s.sifat = sf; s.niyyat = ny;
+    save("shaikhs/" + uid, { ...s, sifat: sf, niyyat: ny }, false);
+  };
 
 }
 
@@ -780,4 +806,20 @@ async function vAdmin() {
   const shs = await A.be.list("users", { where: ["role", "shaikh"] }).catch(() => []);
   if (my !== A.seq) return;
   const box = v.querySelector("#sh"); box.innerHTML = shs.length ? shs.map(row).join("") : `<p class="hint">—</p>`; bindRows(box);
+}
+
+/* ================= VOICE CHOOSER (e.g. a man's Urdu voice) ================= */
+async function voicePicker(box) {
+  box.innerHTML = `<div class="spin"></div>`;
+  const all = await N.listVoices(), U = A.lang === "ur";
+  const ur = all.filter(x => /^ur/i.test(x.lang)), list = (ur.length ? ur : all.filter(x => /^hi/i.test(x.lang))).sort((a, b) => (a.network - b.network) || a.name.localeCompare(b.name));
+  let sel = ""; try { sel = localStorage.getItem("nsd.voice") || ""; } catch (e) {}
+  if (!list.length) { box.innerHTML = `<p class="hint">${t("voiceNone")}</p><button class="btn sm" id="vInst">${U ? "اردو آواز انسٹال کریں" : "Install Urdu voice"}</button>`; box.querySelector("#vInst").onclick = () => N.openVoiceInstall(); return; }
+  const first = (plan()[0] || { s: cur() }).s;
+  box.innerHTML = (ur.length ? "" : `<p class="hint">${t("hindiVoice")}</p>`) + list.map((x, i) => `<div class="vrow${x.name === sel ? " on" : ""}"><span>${t("voiceN")} ${nfmt(i + 1)} <small>${esc(x.lang)}${x.network ? " · " + t("voiceNet") : ""}</small></span>
+      <button class="btn sm" data-play="${esc(x.name)}">▶ ${t("listen")}</button><button class="btn sm${x.name === sel ? " pri" : ""}" data-pick="${esc(x.name)}">${x.name === sel ? "✓ " + t("chosen") : t("choose")}</button></div>`).join("")
+    + `<button class="btn sm" id="vInst" style="margin-top:8px">${U ? "مزید آوازیں انسٹال کریں" : "Install more voices"}</button>`;
+  on(box, "[data-play]", "click", (e, b) => N.playAnnounce(voiceItem(first), "ur", b.dataset.play));
+  on(box, "[data-pick]", "click", (e, b) => { try { localStorage.setItem("nsd.voice", b.dataset.pick); } catch (x) {} toast(t("saved")); voicePicker(box); });
+  box.querySelector("#vInst").onclick = () => N.openVoiceInstall();
 }

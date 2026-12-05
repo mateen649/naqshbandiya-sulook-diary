@@ -47,7 +47,8 @@ async function nativeSpeak(text, lang) {
 function webSpeak(text, lang) {
   return new Promise(res => {
     try {
-      const v = speechSynthesis.getVoices().find(x => x.lang.toLowerCase().replace("_", "-").startsWith(lang.slice(0, 2).toLowerCase()));
+      const vs = speechSynthesis.getVoices(), want = chosenVoice();
+      const v = vs.find(x => x.name === want && x.lang.toLowerCase().startsWith(lang.slice(0, 2).toLowerCase())) || vs.find(x => x.lang.toLowerCase().replace("_", "-").startsWith(lang.slice(0, 2).toLowerCase()));
       if (!v && !lang.startsWith("en")) return res(false);
       speechSynthesis.cancel(); const u = new SpeechSynthesisUtterance(text); if (v) u.voice = v; u.lang = lang; u.rate = .85;
       u.onend = () => { lastVoice = lang; res(true); }; u.onerror = e => { lastErr = lang + ": " + (e.error || "error"); res(false); }; speechSynthesis.speak(u);
@@ -97,10 +98,15 @@ import { registerPlugin as regPlugin } from "@capacitor/core";
 const Alarm = regPlugin("MuraqabaAlarm");
 const MUR_IDS = Array.from({ length: 40 }, (_, i) => 1001 + i);
 // items: [{at, title, ur, hi, en}], mode: "ur" | "en" | "off"
+const chosenVoice = () => { try { return localStorage.getItem("nsd.voice") || ""; } catch (e) { return ""; } };
+export async function listVoices() {
+  if (!isNative) return speechSynthesis.getVoices().filter(v => /^(ur|hi)/i.test(v.lang)).map(v => ({ name: v.name, lang: v.lang, installed: true, network: !v.localService }));
+  try { const r = await Alarm.voices(); return (r.voices || []).filter(v => v.installed); } catch (e) { lastErr = String(e && (e.message || e)); return []; }
+}
 export async function scheduleSegments(items, mode) {
   if (!isNative) return;
   try { await ln(); } catch (e) {}
-  try { await Alarm.schedule({ items: items.slice(0, 40), mode }); }
+  try { await Alarm.schedule({ items: items.slice(0, 40), mode, voice: chosenVoice() }); }
   catch (e) {
     lastErr = String(e && (e.message || e));
     try { const l = await ln(); await l.schedule({ notifications: items.slice(0, 40).map((x, i) => ({ id: MUR_IDS[i], title: x.title, body: x.en, channelId: "muraqaba", sound: "bell.wav", smallIcon: "ic_stat_notify", schedule: { at: new Date(x.at), allowWhileIdle: true } })) }); } catch (x) {}
@@ -111,9 +117,11 @@ export async function cancelSegments() {
   try { await Alarm.cancel(); } catch (e) {}
   try { const l = await P("ln"); await l.cancel({ notifications: MUR_IDS.map(id => ({ id })) }); } catch (e) {}
 }
+// bell + niyyat right now (start of the sitting), through the same native player
+export async function playAnnounce(item, mode, voice) { if (!isNative) return; try { await Alarm.test({ ...item, mode, voice: voice ?? chosenVoice() }); } catch (e) { lastErr = String(e && (e.message || e)); bell(1); } }
 // plays the real end-of-sabaq announcement now and reports the voice used
-export async function testAnnounce(item, mode) {
-  await Alarm.test({ ...item, mode });
+export async function testAnnounce(item, mode, voice) {
+  await Alarm.test({ ...item, mode, voice: voice ?? chosenVoice() });
   const t0 = Date.now();
   for (let i = 0; i < 24; i++) {
     await new Promise(r => setTimeout(r, 750));

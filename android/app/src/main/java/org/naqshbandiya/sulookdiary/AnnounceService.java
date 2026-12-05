@@ -20,6 +20,7 @@ import android.os.Looper;
 import android.os.PowerManager;
 import android.speech.tts.TextToSpeech;
 import android.speech.tts.UtteranceProgressListener;
+import android.speech.tts.Voice;
 import androidx.core.app.NotificationCompat;
 import androidx.core.app.ServiceCompat;
 import java.util.Locale;
@@ -40,7 +41,7 @@ public class AnnounceService extends Service implements TextToSpeech.OnInitListe
     private MediaPlayer player;
     private PowerManager.WakeLock wakeLock;
     private boolean ttsInit = false, ttsReady = false, bellDone = false, finished = false, speaking = false;
-    private String ur = "", hi = "", en = "", title = "", mode = "ur";
+    private String ur = "", hi = "", en = "", title = "", mode = "ur", voiceName = "";
     private int attempt = 0;
     private final AudioAttributes alarmAudio = new AudioAttributes.Builder()
         .setUsage(AudioAttributes.USAGE_ALARM)
@@ -54,7 +55,7 @@ public class AnnounceService extends Service implements TextToSpeech.OnInitListe
     public int onStartCommand(Intent intent, int flags, int startId) {
         if (intent != null) {
             ur = str(intent, "ur"); hi = str(intent, "hi"); en = str(intent, "en");
-            title = str(intent, "title"); mode = str(intent, "mode");
+            title = str(intent, "title"); mode = str(intent, "mode"); voiceName = str(intent, "voice");
             if (mode.isEmpty()) mode = "ur";
             if (title.isEmpty()) title = ur.isEmpty() ? en : ur;
         }
@@ -148,6 +149,7 @@ public class AnnounceService extends Service implements TextToSpeech.OnInitListe
             if (avail < TextToSpeech.LANG_AVAILABLE) continue;
             int set = tts.setLanguage(loc);
             if (set < TextToSpeech.LANG_AVAILABLE) continue;
+            pickVoice(loc);
             Bundle p = new Bundle();
             p.putFloat(TextToSpeech.Engine.KEY_PARAM_VOLUME, 1f);
             int r = tts.speak(text, TextToSpeech.QUEUE_FLUSH, p, "sabaq");
@@ -155,6 +157,17 @@ public class AnnounceService extends Service implements TextToSpeech.OnInitListe
         }
         save("", "no installed voice could speak");
         finish();
+    }
+
+    // the voice the person chose in Profile (for example a man's Urdu voice), if it is for this language
+    private void pickVoice(Locale loc) {
+        if (voiceName.isEmpty()) return;
+        try {
+            if (tts.getVoices() == null) return;
+            for (Voice v : tts.getVoices()) {
+                if (v.getName().equals(voiceName) && v.getLocale().getLanguage().equals(loc.getLanguage())) { tts.setVoice(v); return; }
+            }
+        } catch (Exception ignored) {}
     }
 
     private void save(String voice, String err) {

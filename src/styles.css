@@ -164,3 +164,13 @@ details.sf summary{cursor:pointer;min-height:40px;display:flex;align-items:cente
 /* saved / sending indicator in the header */
 .sync{font-size:12px;color:var(--ok);white-space:nowrap;flex:none}
 .sync.wait{color:var(--mute)}.sync.err{color:var(--red)}
+
+/* niyyat under the dial */
+.niy{background:var(--card);border:1px solid var(--line);border-inline-start:4px solid var(--lap);border-radius:12px;padding:8px 14px;margin-top:12px}
+.niy:empty{display:none}
+.niy b{color:var(--lap);font-size:14px}
+.niy p{margin:4px 0 0;font-size:18px;unicode-bidi:plaintext;text-align:start}
+
+.vrow{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:6px 0;border-bottom:1px solid var(--line)}
+.vrow span{flex:1;min-width:8em}.vrow small{color:var(--mute);direction:ltr;unicode-bidi:isolate}
+.vrow.on span{color:var(--lap);font-weight:700}

@@ -8,6 +8,8 @@ import android.content.SharedPreferences;
 import android.net.Uri;
 import android.os.Build;
 import android.provider.Settings;
+import android.speech.tts.TextToSpeech;
+import android.speech.tts.Voice;
 import androidx.core.content.ContextCompat;
 import com.getcapacitor.JSArray;
 import com.getcapacitor.JSObject;
@@ -59,6 +61,7 @@ public class MuraqabaAlarmPlugin extends Plugin {
                 x.putExtra("en", o.optString("en", ""));
                 x.putExtra("title", o.optString("title", ""));
                 x.putExtra("mode", mode);
+                x.putExtra("voice", call.getString("voice", ""));
                 PendingIntent pi = pending(i, x, PendingIntent.FLAG_UPDATE_CURRENT);
                 long at = o.getLong("at");
                 if (exactAllowed(am) && show != null) am.setAlarmClock(new AlarmManager.AlarmClockInfo(at, show), pi);
@@ -88,11 +91,41 @@ public class MuraqabaAlarmPlugin extends Plugin {
             svc.putExtra("en", call.getString("en", ""));
             svc.putExtra("title", call.getString("title", ""));
             svc.putExtra("mode", call.getString("mode", "ur"));
+            svc.putExtra("voice", call.getString("voice", ""));
             ContextCompat.startForegroundService(getContext(), svc);
             call.resolve();
         } catch (Exception e) {
             call.reject(e.getClass().getSimpleName() + ": " + e.getMessage());
         }
+    }
+
+    /** Urdu and Hindi voices installed on this phone, so the person can pick one (e.g. a man's voice). */
+    @PluginMethod
+    public void voices(PluginCall call) {
+        final TextToSpeech[] holder = new TextToSpeech[1];
+        holder[0] = new TextToSpeech(getContext(), status -> {
+            JSArray arr = new JSArray();
+            try {
+                TextToSpeech t = holder[0];
+                if (status == TextToSpeech.SUCCESS && t != null && t.getVoices() != null) {
+                    for (Voice v : t.getVoices()) {
+                        String lang = v.getLocale().getLanguage();
+                        if (!lang.equals("ur") && !lang.equals("hi")) continue;
+                        boolean notInstalled = v.getFeatures() != null && v.getFeatures().contains(TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED);
+                        JSObject o = new JSObject();
+                        o.put("name", v.getName());
+                        o.put("lang", v.getLocale().toLanguageTag());
+                        o.put("network", v.isNetworkConnectionRequired());
+                        o.put("installed", !notInstalled);
+                        arr.put(o);
+                    }
+                }
+            } catch (Exception ignored) {}
+            JSObject r = new JSObject();
+            r.put("voices", arr);
+            call.resolve(r);
+            try { if (holder[0] != null) holder[0].shutdown(); } catch (Exception ignored) {}
+        });
     }
 
     @PluginMethod
