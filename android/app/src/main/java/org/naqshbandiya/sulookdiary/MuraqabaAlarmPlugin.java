@@ -52,7 +52,9 @@ public class MuraqabaAlarmPlugin extends Plugin {
             AlarmManager am = (AlarmManager) getContext().getSystemService(Context.ALARM_SERVICE);
             Intent launch = getContext().getPackageManager().getLaunchIntentForPackage(getContext().getPackageName());
             PendingIntent show = launch == null ? null : PendingIntent.getActivity(getContext(), 1, launch, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
-            int n = Math.min(items.length(), MAX);
+            int n = Math.min(items.length(), MAX), done = 0;
+            String method = "";
+            long first = 0;
             for (int i = 0; i < n; i++) {
                 JSONObject o = items.getJSONObject(i);
                 Intent x = new Intent();
@@ -64,14 +66,20 @@ public class MuraqabaAlarmPlugin extends Plugin {
                 x.putExtra("voice", call.getString("voice", ""));
                 PendingIntent pi = pending(i, x, PendingIntent.FLAG_UPDATE_CURRENT);
                 long at = o.getLong("at");
-                if (exactAllowed(am) && show != null) am.setAlarmClock(new AlarmManager.AlarmClockInfo(at, show), pi);
-                else if (exactAllowed(am)) am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pi);
-                else am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pi);
+                if (first == 0) first = at;
+                if (exactAllowed(am) && show != null) { am.setAlarmClock(new AlarmManager.AlarmClockInfo(at, show), pi); method = "alarmClock"; }
+                else if (exactAllowed(am)) { am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pi); method = "exact"; }
+                else { am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pi); method = "inexact"; }
+                done++;
             }
+            getContext().getSharedPreferences(AnnounceService.PREFS, Context.MODE_PRIVATE).edit()
+                .putInt("scheduled", done).putLong("firstAt", first).putString("method", method).putString("schedErr", "").apply();
             JSObject r = new JSObject();
             r.put("exact", exactAllowed(am));
             call.resolve(r);
         } catch (Exception e) {
+            getContext().getSharedPreferences(AnnounceService.PREFS, Context.MODE_PRIVATE).edit()
+                .putInt("scheduled", 0).putString("schedErr", e.getClass().getSimpleName() + ": " + e.getMessage()).apply();
             call.reject(e.getClass().getSimpleName() + ": " + e.getMessage());
         }
     }
@@ -137,6 +145,16 @@ public class MuraqabaAlarmPlugin extends Plugin {
         r.put("error", p.getString("lastError", ""));
         r.put("at", p.getLong("lastAt", 0));
         r.put("lastStart", p.getLong("lastStart", 0));
+        r.put("lastAlarm", p.getLong("lastAlarm", 0));
+        r.put("alarmErr", p.getString("alarmErr", ""));
+        r.put("scheduled", p.getInt("scheduled", 0));
+        r.put("firstAt", p.getLong("firstAt", 0));
+        r.put("method", p.getString("method", ""));
+        r.put("schedErr", p.getString("schedErr", ""));
+        // is our alarm the next alarm clock Android knows about?
+        AlarmManager.AlarmClockInfo next = am.getNextAlarmClock();
+        r.put("nextAlarmClock", next == null ? 0 : next.getTriggerTime());
+        r.put("sdk", Build.VERSION.SDK_INT);
         r.put("exact", exactAllowed(am));
         call.resolve(r);
     }

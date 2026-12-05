@@ -340,11 +340,18 @@ function step() {
 // of the sabaq ending, play the bell and niyyat from here and say so
 function checkAlarmPlayed(endAt, next) {
   setTimeout(async () => {
-    const last = await N.lastPlayed();
-    if (last >= endAt - 3000) return;
+    const st = await N.alarmStatus(); if (!st) return;
+    if ((st.lastStart || 0) >= endAt - 3000) return;           // the alarm played: all good
     playNow(next);
-    const exact = await N.alarmExact();
-    toast(A.lang === "ur" ? (exact ? "الارم نے آواز نہیں دی؛ ایپ نے چلا دی" : "درست وقت کی الارم کی اجازت بند ہے؛ ایپ نے چلا دی") : (exact ? "The alarm did not sound; the app played it" : "Exact alarms are not allowed; the app played it"));
+    // say exactly which step failed, and keep it for the Muraqaba screen
+    const U = A.lang === "ur", fired = (st.lastAlarm || 0) >= endAt - 3000;
+    const why = st.schedErr ? (U ? "الارم لگ ہی نہیں سکا: " : "The alarm could not be set: ") + st.schedErr
+      : !st.scheduled ? (U ? "الارم لگا ہی نہیں" : "No alarm was set")
+      : fired ? (U ? "الارم بجا مگر اینڈرائیڈ نے آواز روک دی: " : "The alarm fired but Android blocked the player: ") + (st.alarmErr || "?")
+      : (U ? "الارم لگا تھا مگر وقت پر نہیں بجا" : "The alarm was set but did not fire on time");
+    const diag = `${why} · ${st.method || "-"} · sdk ${st.sdk || "?"} · set ${st.scheduled || 0} · exact ${st.exact}`;
+    try { localStorage.setItem("nsd.diag", diag); } catch (e) {}
+    toast((U ? "ایپ نے آواز چلا دی۔ " : "The app played it. ") + why);
   }, 6000);
 }
 function startRun() {
@@ -425,6 +432,7 @@ function vTimer() {
       <label class="ckl" style="margin-top:8px"><input type="checkbox" id="bQuiet"${A.me.p.quiet ? " checked" : ""}> <span>${t("quiet")}</span></label></div></details>
     <div class="card"><div class="sech"><h2>🔔 ${U ? "گھنٹی اور نیت کی آواز" : "Bell and niyyat voice"}</h2><button class="btn sm" id="bTest">▶ ${U ? "سنیں" : "Listen"}</button></div><p class="hint" id="vMsg"></p><a class="hint" href="#profile">${t("voiceChoose")}</a></div>
     <div id="alarmBox"></div>
+    ${(() => { let d = ""; try { d = localStorage.getItem("nsd.diag") || ""; } catch (e) {} return d ? `<p class="hint" style="direction:ltr;text-align:left;font-family:Hanken Grotesk">⚙ ${esc(d)}</p>` : ""; })()}
     <p class="note">${t("screenNote")}</p>`);
   renderPlan(); showNiyyat();
   const setPlan = P2 => { saveMe({ p: { ...A.me.p, plan: P2 } }); const o = v.querySelector("#planBox").open; vTimer(); const pb = document.getElementById("planBox"); if (pb) pb.open = o; };

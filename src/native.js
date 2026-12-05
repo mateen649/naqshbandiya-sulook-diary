@@ -105,7 +105,8 @@ export async function listVoices() {
 }
 export async function scheduleSegments(items, mode) {
   if (!isNative) return;
-  try { await ln(); } catch (e) {}
+  // set the alarms first; the notification permission check must not hold them up
+  setTimeout(() => { ln().catch(() => {}); }, 1500);
   try { await Alarm.schedule({ items: items.slice(0, 40), mode, voice: chosenVoice() }); }
   catch (e) {
     lastErr = String(e && (e.message || e));
@@ -118,6 +119,7 @@ export async function cancelSegments() {
   try { const l = await P("ln"); await l.cancel({ notifications: MUR_IDS.map(id => ({ id })) }); } catch (e) {}
 }
 // when did the native player last start? (used to check the alarm really played)
+export async function alarmStatus() { if (!isNative) return null; try { return await Alarm.status(); } catch (e) { return { error: String(e && (e.message || e)) }; } }
 export async function lastPlayed() { if (!isNative) return 0; try { const r = await Alarm.status(); return r.lastStart || 0; } catch (e) { return 0; } }
 export async function alarmExact() { if (!isNative) return true; try { const r = await Alarm.status(); return r.exact !== false; } catch (e) { return true; } }
 // bell + niyyat right now (start of the sitting), through the same native player
