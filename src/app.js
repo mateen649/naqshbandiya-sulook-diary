@@ -1,4 +1,4 @@
-import { S, NZ, CK, SPOKEN, DAYS, T, dk, pd, addD, today, ud, esc, normDay, dayHas, hijri } from "./data.js";
+import { S, NZ, CK, SPOKEN, AYAT, DAYS, T, dk, pd, addD, today, ud, esc, normDay, dayHas, hijri } from "./data.js";
 import { backend, hasFirebase } from "./backend.js";
 import * as N from "./native.js";
 import { NIY, speakable, hiFallback } from "./niyyat.js";
@@ -46,12 +46,14 @@ document.addEventListener("visibilitychange", () => { if (document.visibilitySta
 const saveMe = patch => { Object.assign(A.me, patch); try { localStorage.setItem("nsd.me." + uidMe(), JSON.stringify(A.me)); } catch (e) {} later("me", () => save("users/" + uidMe(), patch.p ? { ...patch, p: A.me.p } : patch)); };
 const saveDay = (uid, k) => later("day" + k, () => { save(`users/${uid}/days/${k}`, dayCache(uid)[k], false, true); if (uid === uidMe()) later("stats", updateStats, 4000); }, 2500);
 
+// last 7 days, oldest first: q = a qaza that day, f = filled in, - = nothing written
+const week7 = c => [6, 5, 4, 3, 2, 1, 0].map(i => { const d = c[addD(today(), -i)]; return !d || !dayHas(d) ? "-" : Object.values(d.n || {}).includes("q") ? "q" : "f"; }).join("");
 /* weekly summary kept on the saalik's own record, so the Shaikh's list needs one read per saalik */
 function statsNow() {
   const c = dayCache(uidMe()), r = periodData("w", today(), c, A.guide?.mam?.extra || []);
   const has = Object.keys(c).filter(k => dayHas(c[k])).sort();
   const h = (A.guide?.history || []).filter(x => x.s === cur()).pop();
-  return { last: has[has.length - 1] || null, j: r.j, a: r.a, q: r.q, N: r.N, az: r.azPct, mur: r.mur, qd: r.qd, cd: r.cd, cur: cur(), since: h ? h.date : null, wk: range("w", today()).start };
+  return { d7: week7(c), last: has[has.length - 1] || null, j: r.j, a: r.a, q: r.q, N: r.N, az: r.azPct, mur: r.mur, qd: r.qd, cd: r.cd, cur: cur(), since: h ? h.date : null, wk: range("w", today()).start };
 }
 function updateStats() {
   if (!A.me || A.role !== "saalik") return;
@@ -75,7 +77,8 @@ export async function boot() {
     const home = A.role === "shaikh" ? "#saaliks" : "#today";
     const h = location.hash.slice(1).split("/")[0];
     const valid = (A.role === "shaikh" ? ["saaliks", "inbox", "settings", "s"] : ["today", "timer", "report", "ahwaal", "profile"]).concat(["privacy", "admin"]);
-    if (!valid.includes(h)) { history.replaceState(null, "", home); }
+    if (run.on && A.role === "saalik") history.replaceState(null, "", "#timer");
+    else if (!valid.includes(h)) { history.replaceState(null, "", home); }
     route();
   });
   addEventListener("hashchange", route);
@@ -134,7 +137,7 @@ function shell(title, body, opt = {}) {
   const tabs = A.role === "shaikh" ? [["saaliks", "tSaaliks"], ["inbox", "tAhwaal", "ahwaal"], ["settings", "tSettings"]] : [["today", "tToday"], ["timer", "tTimer"], ["report", "tReport"], ["ahwaal", "tAhwaal"], ["profile", "tProfile"]];
   const curTab = opt.tab || location.hash.slice(1).split("/")[0];
   const unread = A.role === "shaikh" && (A.saaliks || []).some(s => s.unread);
-  app.innerHTML = `<header class="top"><div class="wrap">${opt.back ? `<button class="back" id="hBack" aria-label="${t("back")}"><span class="flip">‹</span></button>` : ""}<h1>${esc(title)}</h1><span id="sync" class="sync"></span>
+  app.innerHTML = `<header class="top"><div class="wrap">${opt.back ? `<button class="back" id="hBack" aria-label="${t("back")}"><span class="flip"><svg class="chev2" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg></span></button>` : ""}<h1>${esc(title)}</h1><span id="sync" class="sync"></span>
     <div class="lang" role="group" aria-label="Language"><button id="lur" aria-pressed="${A.lang === "ur"}">اردو</button><button id="len" aria-pressed="${A.lang === "en"}">EN</button></div></div></header>
     <main class="wrap view" id="v">${body}</main>
     <nav class="tabs">${tabs.map(([h, k, ic]) => `<a href="#${h}" ${curTab === h ? 'aria-current="page"' : ""}>${ICON[ic || h]}<span>${t(k)}</span>${h === "inbox" && unread ? '<i class="dot"></i>' : ""}</a>`).join("")}</nav>
@@ -207,33 +210,46 @@ async function vToday() {
   if (my !== A.seq) return;
   const fri = pd(k).getDay() === 5, mam = A.guide?.mam || {}, tgt = { dur: +mam.dur || 100, ist: +mam.ist || 100 };
   const extra = mam.extra || [], grp = g => CK.filter(c => c[4] === g && (c[0] !== "kahf" || fri || d.c.kahf));
-  const lab = (en, ur) => A.lang === "ur" ? ur : en;
-  const ckRow = (key, label, tb, fixed) => {
-    const c = d.cnt[key] || 0, target = fixed || (tb ? tgt[tb] : 0); tb = tb || (fixed ? "x" : null);
-    return `<div class="ck"><label><input type="checkbox" data-c="${key}"${d.c[key] ? " checked" : ""}><span>${esc(label)}${tb ? " " + nfmt(target) : ""}</span></label>${tb ? `<button class="cnt" data-tb="${key}" data-tg="${target}" data-lb="${esc(label)}">${c}/${target}</button>` : ""}</div>`;
+  const lab = (en, ur) => A.lang === "ur" ? ur : en, U = A.lang === "ur";
+  // a tick chip; items with a count open the tasbeeh counter instead
+  const chip = (key, label, tb, fixed) => {
+    const target = fixed || (tb ? tgt[tb] : 0), c = d.cnt[key] || 0;
+    return target ? `<button class="chip${d.c[key] ? " on" : ""}" data-tb="${key}" data-tg="${target}" data-lb="${esc(label)}">${esc(label)} <small>${nfmt(c)}/${nfmt(target)}</small></button>`
+      : `<button class="chip${d.c[key] ? " on" : ""}" data-c="${key}" aria-pressed="${!!d.c[key]}">${esc(label)}</button>`;
   };
-  const v = shell(t("appShort"), `
-    <div class="dbar"><button class="btn" id="dPrev" aria-label="Previous day"><span class="flip">‹</span></button><div class="ttl"><h2>${esc(dayName(k, L()))}${k === today() ? " · " + t("today") : ""}</h2><small>${esc(hijri(k, L(), A.me.p.hadj))}</small></div><button class="btn" id="dNext" aria-label="Next day"><span class="flip">›</span></button></div>
+  const cnt = keys => keys.filter(x => d.c[x]).length + "/" + keys.length;
+  const zK = grp("z").map(c => c[0]), nK = grp("n").map(c => c[0]), tK = grp("t").map(c => c[0]), xK = extra.map(x => "x_" + x.id);
+  const prayed = NZ.filter(([n]) => d.n[n] === "j" || d.n[n] === "a").length, murMin = d.mur.reduce((a, m) => a + (+m.min || 0), 0);
+  let open = {}; try { open = JSON.parse(localStorage.getItem("nsd.open") || "{}"); } catch (e) {}
+  const fold = (id, title, sum, body, def) => `<details class="card fold" data-f="${id}"${(open[id] ?? def) ? " open" : ""}><summary><h2>${title}</h2><small>${sum} <span class="chev">⌄</span></small></summary><div class="fb">${body}</div></details>`;
+  const ay = AYAT[Math.floor(pd(k).getTime() / 864e5) % AYAT.length];
+  const greet = k === today() ? `<p class="greet">${U ? "السلام علیکم" : "Assalamu alaikum"}${A.me.p.name ? "، " + esc(A.me.p.name) : ""}</p>` : "";
+  const nzBox = ([n, en, ur]) => { const v = d.n[n] || ""; return `<button class="nzb ${v || "e"}" data-n="${n}"><span>${lab(en, ur)}</span><b>${v ? t(v) : "—"}</b></button>`; };
+  const v = shell(t("appShort"), `${greet}
+    <div class="dbar"><button class="btn" id="dPrev" aria-label="Previous day"><span class="flip"><svg class="chev2" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg></span></button><div class="ttl"><h2 class="hj">${esc(hijri(k, L(), A.me.p.hadj))}</h2><small>${esc(dayName(k, L()))}${k === today() ? " · " + t("today") : ""}</small></div><button class="btn" id="dNext" aria-label="Next day"><span class="flip"><svg class="chev2" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg></span></button></div>
+    <div class="ayah"><div class="ar" lang="ar" dir="rtl">${esc(ay[0])}</div><div class="tr">${esc(U ? ay[1] : ay[2])} <span>(${esc(ay[3])})</span></div></div>
     ${A.shaikh?.notice ? `<div class="banner"><b>${t("notice")}</b>${esc(A.shaikh.notice)}</div>` : ""}
     ${cm?.text ? `<div class="note"><span class="lb">${t("shaikhNote")}:</span> ${esc(cm.text)}</div>` : ""}
-    <div class="sec"><h2>${t("namazH")}</h2><div class="nz">${NZ.map(([n, en, ur]) => `<div class="nzr"><strong>${lab(en, ur)}</strong><div class="seg" role="group">${["j", "a", "q"].map(x => `<button data-n="${n}" data-v="${x}" class="${x}" aria-pressed="${d.n[n] === x}">${t(x)}</button>`).join("")}</div></div>`).join("")}</div></div>
-    <div class="sec"><h2>${t("nawafilH")}</h2><div class="chk">${grp("n").map(([key, en, ur, tb]) => ckRow(key, lab(en, ur), tb)).join("")}</div></div>
-    <div class="sec"><h2>${t("azkarH")}</h2><div class="chk">${grp("z").map(([key, en, ur, tb]) => ckRow(key, lab(en, ur), tb)).join("")}</div></div>
-    ${extra.length ? `<div class="sec"><h2>${t("extraH")}</h2><div class="chk">${extra.map(x => ckRow("x_" + x.id, lab(x.en || x.ur, x.ur || x.en), null, +x.n || 0)).join("")}</div></div>` : ""}
-    <div class="sec"><h2>${t("quranH")}</h2><div class="ck"><label><input type="checkbox" id="qDone"${d.q.done ? " checked" : ""}><span>${t("quranDone")}</span></label></div>
-      <label class="f"><span>${t("quranAmt")}</span><input type="text" id="qAmt" value="${esc(d.q.amt)}"></label>
-      <h3 class="hint" style="margin-top:12px">${t("surahsH")}</h3><div class="chk">${grp("t").map(([key, en, ur, tb]) => ckRow(key, lab(en, ur), tb)).join("")}</div></div>
-    <div class="sec"><h2>${t("murH")}</h2><p class="hint">${t("murHint")}</p><div id="mur">${d.mur.map((m, i) => `<div class="mr"><select data-mi="${i}" class="ms" aria-label="Sabaq">${opts(m.s)}</select><input class="mm" data-mi="${i}" type="number" inputmode="numeric" min="0" value="${m.min}" aria-label="${t("min")}"><button class="x" data-mx="${i}" aria-label="Remove">×</button></div>`).join("")}</div><button class="btn sm" id="mAdd">${t("addRow")}</button></div>
-    <div class="sec"><h2>${t("kaiH")}</h2><textarea id="kai" placeholder="${t("kaiPh")}">${esc(d.kai)}</textarea></div>
-    <div class="sec"><h2>${t("muhH")}</h2><div class="sifat"><b>${t("sifatOf")} ${esc(sn(cur(), L()))}:</b> ${sifatOf(cur()) ? esc(sifatOf(cur())) : `<span class="hint">${t("noSifat")}</span>`}</div><textarea id="muh" placeholder="${t("muhPh")}">${esc(d.muh)}</textarea></div>`);
+    <div class="prog"><div><b>${nfmt(prayed)}/${nfmt(5)}</b><span>${U ? "نمازیں" : "namaz"}</span></div><div><b>${nfmt(zK.filter(x => d.c[x]).length)}/${nfmt(zK.length)}</b><span>${t("azkarH")}</span></div><div><b>${nfmt(murMin)}</b><span>${U ? "منٹ مراقبہ" : "min muraqaba"}</span></div></div>
+    <div class="card"><div class="sech"><h2>${t("namazH")}</h2><small>${U ? "دبائیں: جماعت ← انفرادی ← قضا" : "Tap: jamaat → alone → qaza"}</small></div><div class="nzrow">${NZ.map(nzBox).join("")}</div></div>
+    ${fold("z", t("azkarH"), nfmt(cnt(zK)), `<div class="chips">${grp("z").map(([key, en, ur, tb]) => chip(key, lab(en, ur), tb)).join("")}</div>`, true)}
+    ${extra.length ? fold("x", t("extraH"), nfmt(cnt(xK)), `<div class="chips">${extra.map(x => chip("x_" + x.id, lab(x.en || x.ur, x.ur || x.en), null, +x.n || 0)).join("")}</div>`, true) : ""}
+    ${fold("n", t("nawafilH"), nfmt(cnt(nK)), `<div class="chips">${grp("n").map(([key, en, ur]) => chip(key, lab(en, ur))).join("")}</div>`, false)}
+    ${fold("t", U ? "تلاوت" : "Tilawat", (d.q.amt ? esc(d.q.amt) + " · " : "") + nfmt(cnt(tK)), `<div class="chips"><button class="chip${d.q.done ? " on" : ""}" id="qDone">${t("quranDone")}</button>${grp("t").map(([key, en, ur]) => chip(key, lab(en, ur))).join("")}</div>
+      <label class="f"><span>${t("quranAmt")}</span><input type="text" id="qAmt" value="${esc(d.q.amt)}"></label>`, false)}
+    ${fold("m", t("murH"), nfmt(murMin) + " " + t("min"), `<p class="hint">${t("murHint")}</p><div id="mur">${d.mur.map((m, i) => `<div class="mr"><select data-mi="${i}" class="ms" aria-label="Sabaq">${opts(m.s)}</select><input class="mm" data-mi="${i}" type="number" inputmode="numeric" min="0" value="${m.min}" aria-label="${t("min")}"><button class="x" data-mx="${i}" aria-label="Remove">×</button></div>`).join("")}</div><button class="btn sm" id="mAdd">${t("addRow")}</button>`, false)}
+    ${fold("k", U ? "کیفیات و محاسبہ" : "Kaifiyat and muhasaba", (d.kai || d.muh) ? "✓" : "", `<h3 class="lb">${t("kaiH")}</h3><textarea id="kai" placeholder="${t("kaiPh")}">${esc(d.kai)}</textarea>
+      <h3 class="lb" style="margin-top:10px">${t("muhH")}</h3><div class="sifat"><b>${t("sifatOf")} ${esc(sn(cur(), L()))}:</b> ${sifatOf(cur()) ? esc(sifatOf(cur())) : `<span class="hint">${t("noSifat")}</span>`}</div><textarea id="muh" placeholder="${t("muhPh")}">${esc(d.muh)}</textarea>`, true)}`);
   const ch = () => saveDay(uid, k);
   v.querySelector("#dPrev").onclick = () => { A.dayKey = addD(A.dayKey, -1); vToday(); };
   v.querySelector("#dNext").onclick = () => { A.dayKey = addD(A.dayKey, 1); vToday(); };
-  on(v, ".nz button", "click", (e, b) => { d.n[b.dataset.n] = d.n[b.dataset.n] === b.dataset.v ? "" : b.dataset.v; b.parentElement.querySelectorAll("button").forEach(x => x.setAttribute("aria-pressed", d.n[b.dataset.n] === x.dataset.v)); ch(); });
-  on(v, "[data-c]", "change", (e, i) => { d.c[i.dataset.c] = i.checked; ch(); });
-  on(v, "[data-tb]", "click", (e, b) => openCounter(uid, k, b.dataset.tb, +b.dataset.tg, b.dataset.lb));
-  v.querySelector("#qDone").onchange = e => { d.q.done = e.target.checked; ch(); };
-  v.querySelector("#qAmt").oninput = e => { d.q.amt = e.target.value; if (e.target.value && !d.q.done) { d.q.done = true; v.querySelector("#qDone").checked = true; } ch(); };
+  on(v, "details.fold", "toggle", (e, el) => { open[el.dataset.f] = el.open; try { localStorage.setItem("nsd.open", JSON.stringify(open)); } catch (x) {} });
+  // namaz box cycles: empty -> jamaat -> alone -> qaza -> empty
+  on(v, ".nzb", "click", (e, b) => { const order = ["", "j", "a", "q"], n = b.dataset.n; d.n[n] = order[(order.indexOf(d.n[n] || "") + 1) % 4]; b.className = "nzb " + (d.n[n] || "e"); b.querySelector("b").textContent = d.n[n] ? t(d.n[n]) : "—"; N.tap(false); ch(); });
+  on(v, ".chip[data-c]", "click", (e, b) => { const key = b.dataset.c; d.c[key] = !d.c[key]; b.classList.toggle("on", d.c[key]); b.setAttribute("aria-pressed", d.c[key]); N.tap(false); ch(); });
+  on(v, ".chip[data-tb]", "click", (e, b) => openCounter(uid, k, b.dataset.tb, +b.dataset.tg, b.dataset.lb));
+  v.querySelector("#qDone").onclick = e => { d.q.done = !d.q.done; e.currentTarget.classList.toggle("on", d.q.done); ch(); };
+  v.querySelector("#qAmt").oninput = e => { d.q.amt = e.target.value; if (e.target.value && !d.q.done) { d.q.done = true; v.querySelector("#qDone").classList.add("on"); } ch(); };
   v.querySelector("#kai").oninput = e => { d.kai = e.target.value; ch(); };
   v.querySelector("#muh").oninput = e => { d.muh = e.target.value; ch(); };
   on(v, ".ms", "change", (e, s) => { d.mur[+s.dataset.mi].s = +s.value; ch(); });
@@ -247,7 +263,7 @@ function openCounter(uid, k, key, target, label) {
   const d = dayCache(uid)[k];
   const el = document.createElement("div"); el.className = "tb";
   const draw = () => { const c = d.cnt[key] || 0; el.querySelector(".big b").textContent = c; el.querySelector(".big").classList.toggle("done", c >= target); };
-  el.innerHTML = `<h2>${esc(label)}</h2><button class="big" aria-label="${t("tapCount")}"><b>0</b><span>/ ${target}</span></button><div class="row"><button class="btn" id="tMinus">−1</button><button class="btn" id="tReset">0</button><button class="btn pri" id="tDone">${A.lang === "ur" ? "مکمل" : "Done"}</button></div>`;
+  el.innerHTML = `<h2>${esc(label)}</h2><button class="big" aria-label="${t("tapCount")}"><b>0</b><span>/ ${target}</span></button><div class="row"><button class="btn" id="tMinus">−1</button><button class="btn" id="tReset">0</button><button class="btn" id="tTick">${d.c[key] ? "✓ " : ""}${A.lang === "ur" ? "پڑھ لیا" : "Recited"}</button><button class="btn pri" id="tDone">${A.lang === "ur" ? "واپس" : "Back"}</button></div><p class="hint">${A.lang === "ur" ? "گنے بغیر پڑھ لیا ہو تو «پڑھ لیا» دبائیں۔" : "If you recited without counting, tap Recited."}</p>`;
   document.body.appendChild(el); draw();
   el.querySelector(".big").addEventListener("click", () => {
     const c = (d.cnt[key] || 0) + 1; d.cnt[key] = c;
@@ -256,6 +272,7 @@ function openCounter(uid, k, key, target, label) {
   });
   el.querySelector("#tMinus").onclick = () => { d.cnt[key] = Math.max(0, (d.cnt[key] || 0) - 1); draw(); saveDay(uid, k); };
   el.querySelector("#tReset").onclick = () => { d.cnt[key] = 0; draw(); saveDay(uid, k); };
+  el.querySelector("#tTick").onclick = () => { d.c[key] = !d.c[key]; saveDay(uid, k); closeCounter(); };
   el.querySelector("#tDone").onclick = closeCounter;
 }
 function closeCounter() { document.querySelector(".tb")?.remove(); if (location.hash.startsWith("#today") || !location.hash) vToday(); }
@@ -317,7 +334,7 @@ function step() {
     if (last) { finish(true); return; }
     run.i++; run.acc = over; run.t0 = Date.now(); over = elapsed() - segMs(run.i);
   }
-  persistRun(); drawDial(); if (location.hash === "#timer") { renderPlan(); showNiyyat(); }
+  persistRun(); drawDial(); if (location.hash === "#timer") showNiyyat();
 }
 // safety net while the app is open: if the native alarm has not played within a few seconds
 // of the sabaq ending, play the bell and niyyat from here and say so
@@ -335,9 +352,9 @@ function startRun() {
   N.primeAudio();
   Object.assign(run, { on: true, paused: false, i: 0, acc: 0, done: false, t0: Date.now(), pre: A.me.p.quiet ? Date.now() + 10000 : 0 });
   if (!run.pre) { playNow(run.plan[0].s); scheduleRest(); }
-  N.keepAwake(true); clearInterval(tick); tick = setInterval(step, 300); persistRun(); vTimer();
+  N.keepAwake(true); clearInterval(tick); tick = setInterval(step, 300); persistRun(); if (location.hash !== "#timer") location.hash = "#timer"; else vTimer();
 }
-function finish(done) { clearInterval(tick); run.on = false; run.paused = false; run.pre = 0; run.done = done; N.keepAwake(false); N.cancelSegments(); persistRun(); if (location.hash === "#timer") vTimer(); }
+function finish(done) { clearInterval(tick); run.on = false; run.paused = false; run.pre = 0; run.done = done; N.keepAwake(false); N.cancelSegments(); persistRun(); if (location.hash === "#timer" || document.querySelector(".sitv")) { if (location.hash !== "#timer") location.hash = "#timer"; else vTimer(); } }
 function arc(cx, cy, r, a0, a1) { const p = a => [cx + r * Math.sin(a), cy - r * Math.cos(a)]; const [x0, y0] = p(a0), [x1, y1] = p(a1); return `M${x0.toFixed(2)} ${y0.toFixed(2)}A${r} ${r} 0 ${a1 - a0 > Math.PI ? 1 : 0} 1 ${x1.toFixed(2)} ${y1.toFixed(2)}`; }
 function drawDial() {
   const svg = document.getElementById("dsvg"); if (!svg) return;
@@ -359,7 +376,8 @@ function drawDial() {
   const rem = run.pre ? run.pre - Date.now() : run.on ? Math.max(0, c.m * 60000 - e) : c.m * 60000, s = Math.ceil(rem / 1000);
   document.getElementById("dName").textContent = run.done ? t("done") : run.pre ? t("settling") : sn(c.s, L());
   document.getElementById("dTime").textContent = run.done ? "✓" : String(Math.floor(s / 60)).padStart(2, "0") + ":" + String(s % 60).padStart(2, "0");
-  document.getElementById("dStat").textContent = run.done ? "" : run.on ? (run.paused ? t("paused") + " · " : "") + nfmt(k + 1) + " " + t("of") + " " + nfmt(P.length) : t("ready") + " · " + nfmt(tot) + " " + t("min");
+  const nx = run.on && P[k + 1] ? " · " + (A.lang === "ur" ? "اگلا: " : "next: ") + sn(P[k + 1].s, L()) : "";
+  document.getElementById("dStat").textContent = run.done ? "" : run.on ? (run.paused ? t("paused") + " · " : "") + (A.lang === "ur" ? "سبق " : "Sabaq ") + nfmt(k + 1) + " " + t("of") + " " + nfmt(P.length) + nx : t("ready") + " · " + nfmt(tot) + " " + t("min");
 }
 let dialRO = null;
 function renderPlan() {
@@ -368,39 +386,79 @@ function renderPlan() {
   box.innerHTML = P.map((p, k) => `<div class="prow${run.on && run.i === k ? " cur" : ""}"><span class="ix">${k + 1}</span><select data-k="${k}" class="ps" aria-label="Sabaq"${run.on ? " disabled" : ""}>${opts(+p.s)}</select><input class="pm" data-k="${k}" type="number" inputmode="numeric" min="1" max="240" value="${p.m}" aria-label="${t("min")}"${run.on ? " disabled" : ""}><button class="x" data-k="${k}" aria-label="Remove"${run.on ? " disabled" : ""}>×</button></div>`).join("");
   document.getElementById("tot").textContent = t("total") + ": " + nfmt(P.reduce((a, p) => a + (+p.m || 0), 0)) + " " + t("min");
 }
+// which latifa receives the fayz in each sabaq, for the diagram
+function latOf(s) {
+  if (s <= 5) return [["qalb", "rooh", "sirr", "khafi", "akhfa", "nafs"][s]];
+  if (s === 6 || s >= 21) return ["body"];
+  if (s >= 10 && s <= 14) return [["qalb", "rooh", "sirr", "khafi", "akhfa"][s - 10]];
+  if (s === 15) return ["qalb", "rooh", "sirr", "khafi", "akhfa"];
+  if (s >= 16 && s <= 19) return ["nafs"];
+  if (s === 20) return ["qalb", "rooh", "sirr", "khafi", "akhfa", "nafs"];
+  return ["qalb"];
+}
+function latSvg(s) {
+  const lit = latOf(s), U = A.lang === "ur";
+  const P = { nafs: [180, 80, "نفس", "Nafs", 180, 58], sirr: [222, 230, "سِر", "Sirr", 254, 236], khafi: [138, 230, "خفی", "Khafi", 104, 236], akhfa: [180, 246, "اخفیٰ", "Akhfa", 180, 282], rooh: [138, 266, "روح", "Rooh", 104, 284], qalb: [222, 266, "قلب", "Qalb", 258, 284] };
+  const body = lit.includes("body");
+  return `<svg viewBox="0 0 360 300" role="img" aria-label="${esc(lit.join(", "))}"><defs><radialGradient id="lg"><stop offset="0" stop-color="#4c8dff" stop-opacity=".55"/><stop offset="1" stop-color="#4c8dff" stop-opacity="0"/></radialGradient></defs>
+    ${body ? `<ellipse cx="180" cy="190" rx="170" ry="120" fill="url(#lg)"/>` : ""}
+    <path d="M60 300 C64 214 110 186 180 186 C250 186 296 214 300 300" fill="#fff" stroke="${body ? "#4c8dff" : "#c9d6f2"}" stroke-width="2"/>
+    <circle cx="180" cy="96" r="58" fill="#fff" stroke="${body ? "#4c8dff" : "#c9d6f2"}" stroke-width="2"/>
+    ${Object.entries(P).map(([k, [x, y, ur, en, lx, ly]]) => { const on = lit.includes(k) || body;
+      return `${on ? `<circle cx="${x}" cy="${y}" r="22" fill="url(#lg)"/>` : ""}<circle cx="${x}" cy="${y}" r="${on ? 9 : 7}" fill="${on ? "#1c5bc8" : "#c9d6f2"}"/>
+      <text x="${lx}" y="${ly}" text-anchor="middle" font-family="${U ? "Noto Nastaliq Urdu" : "Hanken Grotesk"}" font-size="${on ? 15 : 13}" font-weight="${on ? 700 : 400}" fill="${on ? "#1c5bc8" : "#5a6784"}">${U ? ur : en}</text>`; }).join("")}</svg>`;
+}
 function vTimer() {
   const my = ++A.seq;
-  const v = shell(t("tTimer"), `<div class="tgrid"><div>
-      <div class="dial"><svg id="dsvg" aria-hidden="true"></svg><div class="dc"><div class="nm" id="dName"></div><div class="tm" id="dTime">00:00</div><div class="st" id="dStat"></div></div></div>
-      <div class="ctl">${run.on ? `<button class="btn" id="bPause">${run.paused ? t("resume") : t("pause")}</button><button class="btn" id="bStop">${t("stop")}</button>` : `<button class="btn pri" id="bStart">${t("start")}</button>`}</div>
-      <div class="niy" id="niy"></div>
-      <div id="alarmBox"></div>
-      <p class="note">${t("screenNote")}</p></div>
-    <div><h2 class="h2">${t("planH")}</h2><p class="hint">${t("planHint")}</p><div class="plan" id="plan"></div>
-      <div class="row" style="justify-content:space-between;margin-top:8px"><div class="row"><button class="btn sm" id="bAdd"${run.on ? " disabled" : ""}>${t("addSabaq")}</button>${A.guide?.plan?.length ? `<button class="btn sm" id="bSh"${run.on ? " disabled" : ""}>${t("shaikhPlan")}</button>` : ""}</div><strong id="tot"></strong></div>
-      <label class="ckl" style="margin-top:8px"><input type="checkbox" id="bQuiet"${A.me.p.quiet ? " checked" : ""}> <span>${t("quiet")}</span></label>
-      <button class="btn sm" id="bTest" style="margin-top:6px">${t("testVoice")}</button><p class="hint" id="vMsg"></p></div></div>`);
-  renderPlan(); dialRO?.disconnect(); dialRO = new ResizeObserver(drawDial); dialRO.observe(v.querySelector("#dsvg"));
-  const setPlan = P => { saveMe({ p: { ...A.me.p, plan: P } }); renderPlan(); drawDial(); showNiyyat(); };
-  v.querySelector("#plan").addEventListener("change", e => { const k = +e.target.dataset.k, P = plan().map(x => ({ ...x })); if (e.target.classList.contains("ps")) P[k].s = +e.target.value; if (e.target.classList.contains("pm")) P[k].m = Math.max(1, Math.min(240, +e.target.value || 1)); setPlan(P); });
-  v.querySelector("#plan").addEventListener("click", e => { const b = e.target.closest(".x"); if (!b || run.on) return; const P = plan().map(x => ({ ...x })); P.splice(+b.dataset.k, 1); setPlan(P); });
-  v.querySelector("#bAdd").onclick = () => { const P = plan().map(x => ({ ...x })); P.push({ s: Math.min(34, (P.length ? +P[P.length - 1].s : -1) + 1), m: 10 }); setPlan(P); };
+  if (run.on || run.pre) return vSitting();
+  const P = plan(), first = P[0] || { s: cur(), m: 30 }, tot = P.reduce((a, p) => a + (+p.m || 0), 0), U = A.lang === "ur";
+  const summaryLine = P.map(p => (U ? SPOKEN[p.s][0] : sn(p.s, "en")) + " " + nfmt(p.m)).join(" · ") + " = " + nfmt(tot) + " " + t("min");
+  const v = shell(t("tTimer"), `
+    ${run.done ? `<div class="banner"><b>${t("done")}</b>${U ? "اللہ تعالیٰ قبول فرمائے۔" : "May Allah accept it."}</div>` : ""}
+    <div class="lat">${latSvg(first.s)}</div>
+    <div class="niy" id="niy"></div>
+    <button class="btn pri bigb" id="bStart">${U ? "بسم اللہ — شروع کریں" : "Bismillah — Start"}</button>
+    <div class="row sline"><span>${esc(summaryLine)}</span></div>
+    <details class="card fold" id="planBox"><summary><h2>${U ? "ترتیب بدلیں" : "Change the plan"}</h2><small><span class="chev">⌄</span></small></summary><div class="fb">
+      <p class="hint">${t("planHint")}</p><div class="plan" id="plan"></div>
+      <div class="row" style="justify-content:space-between;margin-top:8px"><div class="row"><button class="btn sm" id="bAdd">${t("addSabaq")}</button>${A.guide?.plan?.length ? `<button class="btn sm" id="bSh">${t("shaikhPlan")}</button>` : ""}</div><strong id="tot"></strong></div>
+      <label class="ckl" style="margin-top:8px"><input type="checkbox" id="bQuiet"${A.me.p.quiet ? " checked" : ""}> <span>${t("quiet")}</span></label></div></details>
+    <div class="card"><div class="sech"><h2>🔔 ${U ? "گھنٹی اور نیت کی آواز" : "Bell and niyyat voice"}</h2><button class="btn sm" id="bTest">▶ ${U ? "سنیں" : "Listen"}</button></div><p class="hint" id="vMsg"></p><a class="hint" href="#profile">${t("voiceChoose")}</a></div>
+    <div id="alarmBox"></div>
+    <p class="note">${t("screenNote")}</p>`);
+  renderPlan(); showNiyyat();
+  const setPlan = P2 => { saveMe({ p: { ...A.me.p, plan: P2 } }); const o = v.querySelector("#planBox").open; vTimer(); const pb = document.getElementById("planBox"); if (pb) pb.open = o; };
+  v.querySelector("#plan").addEventListener("change", e => { const k = +e.target.dataset.k, P2 = plan().map(x => ({ ...x })); if (e.target.classList.contains("ps")) P2[k].s = +e.target.value; if (e.target.classList.contains("pm")) P2[k].m = Math.max(1, Math.min(240, +e.target.value || 1)); setPlan(P2); });
+  v.querySelector("#plan").addEventListener("click", e => { const b = e.target.closest(".x"); if (!b) return; const P2 = plan().map(x => ({ ...x })); P2.splice(+b.dataset.k, 1); setPlan(P2); });
+  v.querySelector("#bAdd").onclick = () => { const P2 = plan().map(x => ({ ...x })); P2.push({ s: Math.min(34, (P2.length ? +P2[P2.length - 1].s : -1) + 1), m: 10 }); setPlan(P2); };
   if (v.querySelector("#bSh")) v.querySelector("#bSh").onclick = () => setPlan(A.guide.plan.map(x => ({ ...x })));
   v.querySelector("#bQuiet").onchange = e => saveMe({ p: { ...A.me.p, quiet: e.target.checked } });
-  if (v.querySelector("#bStart")) v.querySelector("#bStart").onclick = startRun;
-  if (v.querySelector("#bPause")) v.querySelector("#bPause").onclick = () => { if (run.paused) { run.paused = false; run.t0 = Date.now(); N.keepAwake(true); scheduleRest(); } else { run.acc = elapsed(); run.paused = true; N.keepAwake(false); N.cancelSegments(); } persistRun(); vTimer(); };
-  if (v.querySelector("#bStop")) v.querySelector("#bStop").onclick = () => { if (!run.pre) logMinutes(run.plan[run.i].s, Math.min(elapsed(), segMs(run.i))); finish(false); };
+  v.querySelector("#bStart").onclick = () => { run.done = false; startRun(); };
   Promise.race([N.exactAlarmOk(), new Promise(r => setTimeout(() => r(true), 3000))]).then(ok => {
     if (ok || my !== A.seq) return; const box = v.querySelector("#alarmBox"); if (!box) return;
     box.innerHTML = `<div class="note"><b>${t("alarmPerm")}</b> — ${t("alarmHint")} <button class="btn sm" id="bAlarm">${t("alarmPerm")}</button></div>`;
     box.querySelector("#bAlarm").onclick = async () => { await N.askExactAlarm(); setTimeout(() => { if (location.hash === "#timer") vTimer(); }, 1500); };
   });
   v.querySelector("#bTest").onclick = () => testVoice(v.querySelector("#vMsg"));
+}
+// the sitting itself: a calm full screen with only the time, the latifa, the niyyat, pause and end
+function vSitting() {
+  const U = A.lang === "ur";
+  applyLang();
+  app.innerHTML = `<div class="sitv"><div class="bism" lang="ar">بِسْمِ ٱللَّهِ ٱلرَّحْمَٰنِ ٱلرَّحِيمِ</div>
+    <div class="dial"><svg id="dsvg" aria-hidden="true"></svg><div class="dc"><div class="nm" id="dName"></div><div class="tm" id="dTime">00:00</div><div class="st" id="dStat"></div></div></div>
+    <div class="niy" id="niy"></div>
+    <p class="hint">${U ? "آنکھیں بند کر لیں۔ سبق ختم ہونے پر گھنٹی بجے گی اور اگلے سبق کی نیت سنائی دے گی۔" : "Close your eyes. When a sabaq ends, the bell rings and the next niyyat is read."}</p>
+    <div class="ctl2"><button class="btn" id="bPause">${run.paused ? t("resume") : t("pause")}</button><button class="btn" id="bStop">${t("stop")}</button></div>
+    <div class="toast"><span id="toast"></span></div></div>`;
+  dialRO?.disconnect(); dialRO = new ResizeObserver(drawDial); dialRO.observe(app.querySelector("#dsvg"));
+  app.querySelector("#bPause").onclick = () => { if (run.pre) return; if (run.paused) { run.paused = false; run.t0 = Date.now(); N.keepAwake(true); scheduleRest(); } else { run.acc = elapsed(); run.paused = true; N.keepAwake(false); N.cancelSegments(); } persistRun(); vSitting(); };
+  app.querySelector("#bStop").onclick = () => { if (!run.pre) logMinutes(run.plan[run.i].s, Math.min(elapsed(), segMs(run.i))); finish(false); };
   drawDial(); showNiyyat();
 }
 function showNiyyat() {
   const el = document.getElementById("niy"); if (!el) return;
-  const P = run.on ? run.plan : plan(), c = P[run.on ? run.i : 0]; if (!c || run.done) { el.innerHTML = ""; return; }
+  const P = run.on ? run.plan : plan(), c = P[run.on ? run.i : 0]; if (!c) { el.innerHTML = ""; return; }
   el.innerHTML = `<b>${t("niyyatOf")} ${esc(sn(c.s, L()))}</b><p>${esc(niyText(c.s, L()))}</p>`;
 }
 
@@ -430,7 +488,7 @@ async function loadRange(uid, per, anchor) {
 // who: {uid, name, age, bait, shaikhName, cur, guide, sifat}
 async function reportInto(box, who) {
   box.innerHTML = `<div class="seg" role="group" id="per" style="max-width:480px;margin:0 auto 12px">${[["w", "p1w"], ["2w", "p2w"], ["m", "p1m"]].map(([p, k]) => `<button data-p="${p}" aria-pressed="${A.per === p}">${t(k)}</button>`).join("")}</div>
-    <div class="dbar"><button class="btn" id="wPrev" aria-label="Previous"><span class="flip">‹</span></button><div class="ttl"><h2 style="font-size:18px">${esc(rangeTitle(A.per, A.anchor, L()))}</h2></div><button class="btn" id="wNext" aria-label="Next"><span class="flip">›</span></button></div>
+    <div class="dbar"><button class="btn" id="wPrev" aria-label="Previous"><span class="flip"><svg class="chev2" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg></span></button><div class="ttl"><h2 style="font-size:18px">${esc(rangeTitle(A.per, A.anchor, L()))}</h2></div><button class="btn" id="wNext" aria-label="Next"><span class="flip"><svg class="chev2" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg></span></button></div>
     <div id="rbody"><p class="empty">…</p></div>`;
   box.querySelectorAll("#per button").forEach(b => b.onclick = () => { A.per = b.dataset.p; reportInto(box, who); });
   box.querySelector("#wPrev").onclick = () => { A.anchor = shift(A.per, A.anchor, -1); reportInto(box, who); };
@@ -561,7 +619,7 @@ async function loadSaaliks(force) {
       const ds = await A.be.list(`users/${u.id}/days`, { gte: addD(today(), -13) }).catch(() => []);
       const c = dayCache(u.id); ds.forEach(x => { const { id, ...rest } = x; c[id] = normDay(rest); });
       const r = periodData("w", today(), c, []); const has = ds.filter(x => dayHas(x)).map(x => x.id).sort();
-      st = { ...(st || {}), last: has[has.length - 1] || st?.last || null, j: r.j, a: r.a, q: r.q, N: r.N, az: r.azPct, mur: r.mur, qd: r.qd, cd: r.cd };
+      st = { ...(st || {}), d7: week7(c), last: has[has.length - 1] || st?.last || null, j: r.j, a: r.a, q: r.q, N: r.N, az: r.azPct, mur: r.mur, qd: r.qd, cd: r.cd };
     }
     u.stv = st;
     u.last = st.last || null;
@@ -576,19 +634,34 @@ async function loadSaaliks(force) {
 const sName = u => u.p?.name || u.name || u.email || "—";
 const lastTxt = u => u.last == null ? t("never") : u.gap === 0 ? t("today") : nfmt(u.gap) + " " + t("daysAgo");
 function sabaqSince(u) { const c = u.guide?.cur ?? u.stv?.cur ?? u.p?.cur; const h = (u.guide?.history || []).filter(x => x.s === c).pop(); const date = h ? h.date : u.stv?.since; if (!date) return ""; const d = Math.round((pd(today()) - pd(date)) / 864e5); return nfmt(d) + " " + (A.lang === "ur" ? "دن" : "days"); }
+let sFilter = "all", sQuery = "";
 async function vSaaliks() {
-  const my = ++A.seq;
+  const my = ++A.seq, U = A.lang === "ur";
   const v = shell(A.myShaikh?.name || t("tSaaliks"), `<div class="loading" style="min-height:40vh"><div class="spin"></div></div>`);
   const list = await loadSaaliks(true);
   if (my !== A.seq) return;
   if (!list.length) { v.innerHTML = `<div class="card" style="text-align:center"><p>${t("noSaaliks")}</p><div class="code">${esc(A.myShaikh?.code || "—")}</div><a href="#settings" class="hint">${t("tSettings")}</a></div>`; shellDot(); return; }
-  v.innerHTML = `<div class="sl">${list.map(u => {
-    const c = u.guide?.cur ?? u.stv?.cur ?? u.p?.cur ?? 0, w = u.wk;
-    return `<a class="sc${u.att ? " att" : ""}" href="#s/${esc(u.id)}/${u.unread ? "ahwaal" : "taaruf"}"><div class="t"><strong>${esc(sName(u))}</strong><span>${esc(sn(c, L()))}${sabaqSince(u) ? " · " + sabaqSince(u) : ""}</span></div>
-      <div class="m"><span>${t("lastEntry")}: <b>${esc(lastTxt(u))}</b></span><span>${t("kQaza")}: <b>${nfmt(w.q)}</b></span><span>${t("kMur")}: <b>${nfmt(w.hrs)}</b></span><span>${t("kAzkar")}: <b>${nfmt(w.azPct)}%</b></span></div>
-      ${u.unread ? `<span class="tag">${t("newAhwaal")}</span> ` : ""}${u.att && !u.unread ? `<span class="tag">${t("attention")}</span>` : ""}</a>`;
-  }).join("")}</div>`;
-  shellDot();
+  const cities = [...new Set(list.map(u => (u.p?.city || "").trim()).filter(Boolean))].sort();
+  const att = list.filter(u => u.att).length, unr = list.filter(u => u.unread).length;
+  v.innerHTML = `<input type="search" id="q" class="search" placeholder="🔍 ${U ? "سالک کا نام تلاش کریں" : "Search by name"}" value="${esc(sQuery)}">
+    <div class="chips" id="flt" style="margin-top:8px">${[["all", (U ? "سب " : "All ") + nfmt(list.length)], ["att", t("attention") + " " + nfmt(att)], ["new", t("newAhwaal") + " " + nfmt(unr)], ...cities.map(c => ["c:" + c, c])].map(([k, l]) => `<button class="chip${sFilter === k ? " on" : ""}" data-f="${esc(k)}">${esc(l)}</button>`).join("")}</div>
+    <div class="sl" id="sl"></div>`;
+  const draw = () => {
+    const q = sQuery.trim().toLowerCase();
+    const rows = list.filter(u => (!q || sName(u).toLowerCase().includes(q)) && (sFilter === "all" || (sFilter === "att" && u.att) || (sFilter === "new" && u.unread) || (sFilter.startsWith("c:") && (u.p?.city || "").trim() === sFilter.slice(2))));
+    v.querySelector("#sl").innerHTML = rows.length ? rows.map(u => {
+      const c = u.guide?.cur ?? u.stv?.cur ?? u.p?.cur ?? 0, w = u.wk, d7 = (u.stv?.d7 || "-------").split("");
+      const quiet = u.gap >= 3 && u.gap < 99 ? `<span class="tag">${nfmt(u.gap)} ${U ? "دن سے خاموش" : "days quiet"}</span>` : "";
+      return `<a class="sc row2${u.att ? " att" : ""}" href="#s/${esc(u.id)}/${u.unread ? "ahwaal" : "taaruf"}"><div class="av">${esc(sName(u).trim().charAt(0) || "؟")}</div><div class="b">
+        <div><strong>${esc(sName(u))}</strong> ${u.unread ? `<span class="tag">${t("newAhwaal")}</span>` : ""} ${quiet}</div>
+        <div class="m">${esc(sn(c, L()))}${sabaqSince(u) ? " · " + sabaqSince(u) : ""} · ${t("lastEntry")}: ${esc(lastTxt(u))}</div>
+        <div class="d7" title="7">${d7.map(x => `<i class="${x === "q" ? "q" : x === "f" ? "" : "o"}"></i>`).join("")}</div>
+        <div class="m">${t("kQaza")} <b>${nfmt(w.q)}</b> · ${t("kMur")} <b>${nfmt(w.hrs)}</b> · ${t("kAzkar")} <b>${nfmt(w.azPct)}%</b></div></div></a>`;
+    }).join("") : `<p class="empty">—</p>`;
+  };
+  v.querySelector("#q").oninput = e => { sQuery = e.target.value; draw(); };
+  on(v, "#flt .chip", "click", (e, b) => { sFilter = b.dataset.f; v.querySelectorAll("#flt .chip").forEach(x => x.classList.toggle("on", x === b)); draw(); });
+  draw(); shellDot();
 }
 function shellDot() { const a = document.querySelector('nav.tabs a[href="#inbox"]'); if (a && (A.saaliks || []).some(s => s.unread) && !a.querySelector(".dot")) a.insertAdjacentHTML("beforeend", '<i class="dot"></i>'); }
 async function vInbox() {

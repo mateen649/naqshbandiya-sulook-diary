@@ -94,3 +94,17 @@ export function hijriParts(s, adj = 0) {
   return { y: 30 * n + j - 30, m, d };
 }
 export const hijri = (s, l, adj) => { const h = hijriParts(s, adj); return l === "ur" ? ud(h.d) + " " + HMON[h.m - 1][1] + " " + ud(h.y) + "ھ" : h.d + " " + HMON[h.m - 1][0] + " " + h.y + " AH"; };
+
+// ayat about dhikr and nearness, one shown each day: [Arabic, Urdu meaning, English meaning, reference]
+export const AYAT = [
+  ["أَلَا بِذِكْرِ ٱللَّهِ تَطْمَئِنُّ ٱلْقُلُوبُ", "سن لو! اللہ کے ذکر ہی سے دلوں کو اطمینان ملتا ہے۔", "Truly, in the remembrance of Allah do hearts find rest.", "الرعد ۱۳:۲۸"],
+  ["فَٱذْكُرُونِىٓ أَذْكُرْكُمْ", "پس تم مجھے یاد کرو، میں تمہیں یاد کروں گا۔", "So remember Me; I will remember you.", "البقرة ۲:۱۵۲"],
+  ["وَٱذْكُرِ ٱسْمَ رَبِّكَ وَتَبَتَّلْ إِلَيْهِ تَبْتِيلًا", "اور اپنے رب کا نام یاد کرو اور سب سے کٹ کر اسی کے ہو رہو۔", "Remember the name of your Lord and devote yourself to Him completely.", "المزمل ۷۳:۸"],
+  ["وَهُوَ مَعَكُمْ أَيْنَ مَا كُنتُمْ", "اور وہ تمہارے ساتھ ہے جہاں کہیں تم ہو۔", "And He is with you wherever you are.", "الحدید ۵۷:۴"],
+  ["وَنَحْنُ أَقْرَبُ إِلَيْهِ مِنْ حَبْلِ ٱلْوَرِيدِ", "اور ہم اس کی شہ رگ سے بھی زیادہ اس کے قریب ہیں۔", "And We are closer to him than his jugular vein.", "ق ۵۰:۱۶"],
+  ["يَٰٓأَيُّهَا ٱلَّذِينَ ءَامَنُوا۟ ٱذْكُرُوا۟ ٱللَّهَ ذِكْرًا كَثِيرًا", "اے ایمان والو! اللہ کو کثرت سے یاد کیا کرو۔", "O you who believe, remember Allah often.", "الاحزاب ۳۳:۴۱"],
+  ["قَدْ أَفْلَحَ مَن تَزَكَّىٰ", "یقیناً وہ کامیاب ہوا جس نے پاکیزگی اختیار کی۔", "Successful indeed is the one who purifies himself.", "الاعلیٰ ۸۷:۱۴"],
+  ["إِنَّ ٱللَّهَ مَعَ ٱلصَّٰبِرِينَ", "بے شک اللہ صبر کرنے والوں کے ساتھ ہے۔", "Indeed, Allah is with the patient.", "البقرة ۲:۱۵۳"],
+  ["وَٱذْكُر رَّبَّكَ فِى نَفْسِكَ تَضَرُّعًا وَخِيفَةً", "اور اپنے رب کو اپنے دل میں عاجزی اور خوف کے ساتھ یاد کرو۔", "And remember your Lord within yourself, humbly and with awe.", "الاعراف ۷:۲۰۵"],
+  ["يُحِبُّهُمْ وَيُحِبُّونَهُۥٓ", "وہ ان سے محبت کرتا ہے اور وہ اس سے محبت کرتے ہیں۔", "He loves them and they love Him.", "المائدة ۵:۵۴"],
+];
