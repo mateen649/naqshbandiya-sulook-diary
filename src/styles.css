@@ -232,3 +232,6 @@ details.sf summary{cursor:pointer;min-height:40px;display:flex;align-items:cente
 .err{display:block;color:var(--red);font-size:13px;min-height:0}
 .err:empty{display:none}
 #shareCard{border:1.5px solid var(--sky)}
+.chip.addc{border-style:dashed;color:var(--lap);background:transparent}
+.ownf{margin-top:10px}
+.ownf[hidden],.chip[hidden]{display:none}

@@ -262,7 +262,9 @@ async function vToday() {
   const cnt = keys => keys.filter(x => d.c[x]).length + "/" + keys.length;
   const myZ = (A.me.p.myZ || []).filter(x => x.name), myN = (A.me.p.myN || []).filter(x => x.name);
   const zK = [...grp("z").map(c => c[0]), ...myZ.map(x => "y_" + x.id)], nK = [...grp("n").map(c => c[0]), ...myN.map(x => "w_" + x.id)], tK = grp("t").map(c => c[0]), xK = extra.map(x => "x_" + x.id);
-  const ownLink = `<a class="hint" href="#profile/own" style="display:inline-block;margin-top:8px">${t("ownLink")}</a>`;
+  // "+ Add more" sits with the other buttons and opens a small form right there
+  const addChip = g => `<button class="chip addc" data-own="${g}">${t("ownMore")}</button>`;
+  const ownForm = g => `<div class="ownf" data-of="${g}" hidden><div class="mr"${g === "n" ? ' style="grid-template-columns:minmax(0,1fr) 44px"' : ""}><input type="text" class="ofN" placeholder="${t(g === "z" ? "ownZph" : "ownNph")}" aria-label="${t("ownName")}">${g === "z" ? `<input type="number" class="ofC" min="0" inputmode="numeric" placeholder="${t("countOpt")}" aria-label="${t("countOpt")}">` : ""}<button class="x ofX" aria-label="${t("cancel")}">×</button></div><button class="btn sm pri ofS">${t("ownSave")}</button><small class="err ofE"></small></div>`;
   // sending the day to Hazrat: off until the saalik sends it, with the parts he ticks
   const sp = shareP(), sh = A.shared[k], yest = addD(today(), -1);
   let pick = [...(sh?.inc || sp.items)];
@@ -286,9 +288,9 @@ async function vToday() {
     ${cm?.text ? `<div class="note"><span class="lb">${t("shaikhNote")}:</span> ${esc(cm.text)}</div>` : ""}
     <div class="prog"><div><b>${nfmt(prayed)}/${nfmt(5)}</b><span>${U ? "نمازیں" : "namaz"}</span></div><div><b>${nfmt(zK.filter(x => d.c[x]).length)}/${nfmt(zK.length)}</b><span>${t("azkarH")}</span></div><div><b>${nfmt(murMin)}</b><span>${U ? "منٹ مراقبہ" : "min muraqaba"}</span></div></div>
     <div class="card"><div class="sech"><h2>${t("namazH")}</h2><small>${U ? "دبائیں: جماعت ← انفرادی ← قضا" : "Tap: jamaat → alone → qaza"}</small></div><div class="nzrow">${NZ.map(nzBox).join("")}</div></div>
-    ${fold("z", t("azkarH"), nfmt(cnt(zK)), `<div class="chips">${grp("z").map(([key, en, ur, tb]) => chip(key, lab(en, ur), tb)).join("")}${myZ.map(x => chip("y_" + x.id, x.name, null, +x.n || 0)).join("")}</div>${ownLink}`, true)}
+    ${fold("z", t("azkarH"), nfmt(cnt(zK)), `<div class="chips">${grp("z").map(([key, en, ur, tb]) => chip(key, lab(en, ur), tb)).join("")}${myZ.map(x => chip("y_" + x.id, x.name, null, +x.n || 0)).join("")}${addChip("z")}</div>${ownForm("z")}`, true)}
     ${extra.length ? fold("x", t("extraH"), nfmt(cnt(xK)), `<div class="chips">${extra.map(x => chip("x_" + x.id, lab(x.en || x.ur, x.ur || x.en), null, +x.n || 0)).join("")}</div>`, true) : ""}
-    ${fold("n", t("nawafilH"), nfmt(cnt(nK)), `<div class="chips">${grp("n").map(([key, en, ur]) => chip(key, lab(en, ur))).join("")}${myN.map(x => chip("w_" + x.id, x.name)).join("")}</div>${ownLink}`, false)}
+    ${fold("n", t("nawafilH"), nfmt(cnt(nK)), `<div class="chips">${grp("n").map(([key, en, ur]) => chip(key, lab(en, ur))).join("")}${myN.map(x => chip("w_" + x.id, x.name)).join("")}${addChip("n")}</div>${ownForm("n")}`, false)}
     ${fold("t", U ? "تلاوت" : "Tilawat", (d.q.amt ? esc(d.q.amt) + " · " : "") + nfmt(cnt(tK)), `<div class="chips"><button class="chip${d.q.done ? " on" : ""}" id="qDone">${t("quranDone")}</button>${grp("t").map(([key, en, ur]) => chip(key, lab(en, ur))).join("")}</div>
       <label class="f"><span>${t("quranAmt")}</span><input type="text" id="qAmt" value="${esc(d.q.amt)}"></label>`, false)}
     ${fold("m", t("murH"), nfmt(murMin) + " " + t("min"), `<p class="hint">${t("murHint")}</p><div id="mur">${d.mur.map((m, i) => `<div class="mr"><select data-mi="${i}" class="ms" aria-label="Sabaq">${opts(m.s)}</select><input class="mm" data-mi="${i}" type="number" inputmode="numeric" min="0" value="${m.min}" aria-label="${t("min")}"><button class="x" data-mx="${i}" aria-label="Remove">×</button></div>`).join("")}</div><button class="btn sm" id="mAdd">${t("addRow")}</button>`, false)}
@@ -311,6 +313,17 @@ async function vToday() {
   on(v, ".mm", "change", (e, s) => { d.mur[+s.dataset.mi].min = Math.max(0, +s.value || 0); ch(); });
   on(v, "[data-mx]", "click", (e, b) => { d.mur.splice(+b.dataset.mx, 1); ch(); vToday(); });
   v.querySelector("#mAdd").onclick = () => { d.mur.push({ s: cur(), min: 30 }); ch(); vToday(); };
+  on(v, "[data-own]", "click", (e, b) => { const f = v.querySelector(`[data-of="${b.dataset.own}"]`); f.hidden = false; b.hidden = true; f.querySelector(".ofN").focus(); });
+  on(v, ".ofX", "click", (e, b) => { const f = b.closest(".ownf"); f.hidden = true; v.querySelector(`[data-own="${f.dataset.of}"]`).hidden = false; });
+  on(v, ".ofS", "click", (e, b) => {
+    const f = b.closest(".ownf"), g = f.dataset.of, name = f.querySelector(".ofN").value.trim();
+    if (!name) { f.querySelector(".ofE").textContent = t("tkNeedF"); return; }
+    const key = g === "z" ? "myZ" : "myN", item = { id: Date.now().toString(36) + Math.random().toString(36).slice(2, 5), name };
+    if (g === "z") item.n = Math.max(0, +f.querySelector(".ofC").value || 0);
+    open[g === "z" ? "z" : "n"] = true; try { localStorage.setItem("nsd.open", JSON.stringify(open)); } catch (x) {}
+    saveMe({ p: { ...A.me.p, [key]: [...(A.me.p[key] || []), item] } }); toast(t("saved")); vToday();
+  });
+  on(v, ".ofN", "input", (e, i) => { i.closest(".ownf").querySelector(".ofE").textContent = ""; });
   on(v, "[data-sp]", "click", (e, b) => { const x = b.dataset.sp; pick = pick.includes(x) ? pick.filter(y => y !== x) : [...pick, x]; b.classList.toggle("on", pick.includes(x)); b.setAttribute("aria-pressed", pick.includes(x)); });
   const go = v.querySelector("#shGo");
   if (go) go.onclick = async () => { if (!pick.length) return; go.disabled = true; flushAll(); const r = await shareDay(k, PARTS.filter(x => pick.includes(x))); if (r !== "err" && my === A.seq) vToday(); else go.disabled = false; };
