@@ -60,7 +60,7 @@ function syncBadge() {
 }
 async function save(path, data, merge = true, quiet) {
   A.pending++; syncBadge();
-  const p = A.be.set(path, data, merge).then(() => { A.syncErr = false; return 1; }, e => { console.error(e); A.syncErr = true; return "err"; })
+  const p = A.be.set(path, data, merge).then(() => { A.syncErr = false; return 1; }, e => { console.error(e); A.syncErr = true; A.lastErr = String((e && (e.code || e.message)) || ""); return "err"; })
     .finally(() => { A.pending--; syncBadge(); });
   const r = await Promise.race([p, new Promise(res => setTimeout(() => res(0), 2500))]);
   if (!quiet || r === "err") toast(r === 1 ? t("saved") : r === "err" ? (A.lang === "ur" ? "محفوظ نہیں ہو سکا" : "Could not save") : t("offline"));
@@ -974,7 +974,7 @@ async function vTk(gate) {
       const btn = v.querySelector("#tkGo"); btn.disabled = true;
       const now = Date.now(), tk = { t: g("tk_t"), a: g("tk_a"), k: g("tk_k"), at: now, add: [] };
       const r1 = await save(`users/${uid}/tk/main`, tk, false, true);
-      if (r1 === "err") { btn.disabled = false; v.querySelector("#tkMsg").textContent = U ? "محفوظ نہیں ہو سکا، دوبارہ کوشش کریں۔" : "Could not save. Please try again."; return; }
+      if (r1 === "err") { btn.disabled = false; v.querySelector("#tkMsg").textContent = (U ? "محفوظ نہیں ہو سکا، دوبارہ کوشش کریں۔" : "Could not save. Please try again.") + (A.lastErr ? " (" + A.lastErr + ")" : ""); return; }
       const np = { ...A.me.p, name: g("name"), father: g("father"), age: g("age"), city: g("city"), baitDate: g("baitDate"), shName: g("shName"), phone: g("phone"), tkAt: now };
       if (!A.guide) np.cur = +v.querySelector("#cur").value;
       Object.assign(A.me, { p: np, name: np.name }); A.tk = tk;
