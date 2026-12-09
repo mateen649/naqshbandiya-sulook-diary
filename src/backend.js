@@ -34,7 +34,7 @@ const local = {
       if (!p.startsWith(coll + "/") || p.split("/").length !== depth) continue;
       const id = p.slice(coll.length + 1);
       if (opt.gte && id < opt.gte) continue; if (opt.lte && id > opt.lte) continue;
-      if (opt.where && v[opt.where[0]] !== opt.where[1]) continue;
+      if (opt.where && (v[opt.where[0]] ?? null) !== opt.where[1]) continue;
       out.push({ id, ...v });
     }
     return out.sort((a, b) => a.id < b.id ? -1 : 1);
@@ -51,14 +51,20 @@ function seedDemo() {
   put("codes/NQ7K2D", { shaikhId: "demo-shaikh", name: "حضرت شیخ (نمونہ)" });
   const saaliks = [["demo-saalik", "محمد احمد", 1, 0], ["demo-s2", "عبداللہ خان", 4, 3], ["demo-s3", "یوسف قریشی", 0, 1]];
   const t = new Date();
+  // a new saalik waiting for the admin to link him
+  put("users/demo-s4", { role: "saalik", name: "حمزہ صدیقی", email: "demo-s4@demo", shaikhId: null, createdAt: Date.now() - 864e5, p: { name: "حمزہ صدیقی", city: "بنگلور", shName: "حضرت شیخ صاحب", tkAt: Date.now() - 864e5 } });
   saaliks.forEach(([uid, name, cur, gap], si) => {
     put("users/" + uid, { role: "saalik", admin: si === 0, name, email: uid + "@demo", shaikhId: "demo-shaikh", linkCode: "NQ7K2D", lastAhwaalAt: si === 0 ? Date.now() - 3600e3 : 0,
-      p: { name, age: String(28 + si * 7), city: ["حیدرآباد", "لکھنؤ", "دہلی"][si], work: ["انجینئر", "استاد", "تاجر"][si], family: "شادی شدہ، دو بچے", baitDate: "2020-03-1" + si, prevSilsila: "", health: "", about: "", ann: "ur", setupDone: si !== 0, plan: [{ s: cur, m: 30 }] } });
+      p: { name, father: ["عبدالرشید", "محمد خان", "عبدالقادر"][si], age: String(28 + si * 7), city: ["حیدرآباد", "لکھنؤ", "دہلی"][si], work: ["انجینئر", "استاد", "تاجر"][si], family: "شادی شدہ، دو بچے", baitDate: "2020-03-1" + si, shName: "حضرت شیخ", prevSilsila: "", health: "", about: "", ann: "ur", setupDone: si !== 0, tkAt: si === 0 ? 0 : Date.now() - 40 * 864e5, plan: [{ s: cur, m: 30 }] } });
+    if (si) put(`users/${uid}/tk/main`, { at: Date.now() - 40 * 864e5, t: "میں ایک " + ["انجینئر", "استاد", "تاجر"][si] + " ہوں۔ شادی شدہ ہوں، دو بچے ہیں۔ دوستوں کے ذریعے حلقۂ ذکر میں آیا اور ۲۰۲۰ میں بیعت ہوا۔ اس سے پہلے کسی سے بیعت نہیں تھی۔", a: "فجر کی نماز اکثر قضا ہو جاتی ہے۔ غصہ جلدی آتا ہے اور موبائل پر وقت ضائع ہوتا ہے۔ صحت ٹھیک ہے۔", k: "ذکر کے دوران دل میں حرکت محسوس ہوتی ہے، کبھی آنسو آ جاتے ہیں۔", add: [{ at: Date.now() - 5 * 864e5, s: "a", text: "الحمدللہ اس ماہ فجر کی پابندی بہتر ہوئی ہے۔" }] });
     put(`users/${uid}/guide/main`, { cur, history: [{ s: cur, date: "2026-10-0" + (si + 1), note: "روزانہ ۳۰ منٹ" }], mam: { dur: 100, ist: 100, extra: si === 0 ? [{ id: "muz", en: "Surah Muzzammil", ur: "سورۂ مزمل" }] : [] }, plan: [{ s: cur, m: 30 }] });
     for (let i = gap; i < 16; i++) {
       const d = new Date(t); d.setDate(d.getDate() - i);
       const k = d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
-      put(`users/${uid}/days/${k}`, { n: { fajr: i % 4 ? "j" : "q", zuhr: "j", asr: i % 3 ? "j" : "a", maghrib: "j", isha: i % 5 ? "j" : "a" }, c: { mAzkar: true, eAzkar: i % 3 != 0, mDurood: true, eDurood: i % 2 == 0, mIstighfar: true, eIstighfar: i % 4 != 0, yaseen: i % 2 == 0, mulk: true, waqiah: i % 3 == 0, kahf: true }, cnt: {}, q: { done: i % 3 != 1, amt: i % 3 != 1 ? "ایک پارہ" : "" }, mur: [{ s: cur, min: 25 + (i % 7) }], kai: i < 4 ? "مراقبہ کے دوران دل میں حرکت محسوس ہوئی اور ذکر جاری رہا۔ کچھ دیر خیالات آئے لیکن پھر توجہ واپس آ گئی۔" : "", muh: i < 4 ? "ایک بات پر غصہ آیا اور سخت لہجے میں جواب دیا۔ بعد میں معافی مانگی۔" : "" });
+      const day = { n: { fajr: i % 4 ? "j" : "q", zuhr: "j", asr: i % 3 ? "j" : "a", maghrib: "j", isha: i % 5 ? "j" : "a" }, c: { mAzkar: true, eAzkar: i % 3 != 0, mDurood: true, eDurood: i % 2 == 0, mIstighfar: true, eIstighfar: i % 4 != 0, yaseen: i % 2 == 0, mulk: true, waqiah: i % 3 == 0, kahf: true }, cnt: {}, q: { done: i % 3 != 1, amt: i % 3 != 1 ? "ایک پارہ" : "" }, mur: [{ s: cur, min: 25 + (i % 7) }], kai: i < 4 ? "مراقبہ کے دوران دل میں حرکت محسوس ہوئی اور ذکر جاری رہا۔ کچھ دیر خیالات آئے لیکن پھر توجہ واپس آ گئی۔" : "", muh: i < 4 ? "ایک بات پر غصہ آیا اور سخت لہجے میں جواب دیا۔ بعد میں معافی مانگی۔" : "" };
+      put(`users/${uid}/days/${k}`, day);
+      // most days were sent to the Shaikh; one saalik keeps muhasaba to himself
+      if (i % 4 !== 3) { const inc = si === 1 ? ["n", "nw", "z", "t", "m", "kai"] : ["n", "nw", "z", "t", "m", "kai", "muh"]; const o = { ...day, inc, at: Date.now() }; if (!inc.includes("muh")) delete o.muh; put(`users/${uid}/shared/${k}`, o); }
     }
   });
   put("users/demo-saalik/ahwaal/a1", { shaikhId: "demo-shaikh", at: Date.now() - 3600e3, text: "حضرت، الحمدللہ اس ہفتے مراقبہ پابندی سے ہوا۔ فجر میں دو بار سستی ہوئی۔ ذکر کے دوران دل پر بوجھ سا محسوس ہوتا ہے، رہنمائی فرمائیں۔", reply: "", replyAt: 0 });

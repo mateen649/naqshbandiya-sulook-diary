@@ -1,7 +1,8 @@
 rules_version = '2';
 // Naqshbandiya Sulook Diary — who can read and write what.
-// A saalik reads and writes only their own diary. A Shaikh reads only the saaliks
-// linked to him, and writes only guidance, notes and replies for them.
+// A saalik reads and writes only their own diary. The diary itself (days) is private:
+// the linked Shaikh reads the saalik's ta'aruf write-up (tk), letters, and only the days
+// the saalik chose to send (shared). The admin links saaliks to a Shaikh.
 service cloud.firestore {
   match /databases/{db}/documents {
     function signedIn() { return request.auth != null; }
@@ -38,12 +39,17 @@ service cloud.firestore {
           && request.resource.data.role == resource.data.role
           && request.resource.data.get('admin', false) == resource.data.get('admin', false)
           && (request.resource.data.get('shaikhId', null) == resource.data.get('shaikhId', null) || validLink(request.resource.data)))
-        // the administrator changes only the role, to saalik or shaikh
-        || (isAdmin() && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['role'])
-          && request.resource.data.role in ['saalik', 'shaikh']);
+        // the administrator changes only the role and which Shaikh a saalik is linked to
+        || (isAdmin() && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['role', 'shaikhId', 'linkCode'])
+          && request.resource.data.role in ['saalik', 'shaikh']
+          && (request.resource.data.get('shaikhId', null) == null
+              || (exists(/databases/$(db)/documents/users/$(request.resource.data.shaikhId))
+                  && get(/databases/$(db)/documents/users/$(request.resource.data.shaikhId)).data.get('role', '') == 'shaikh')));
       allow delete: if isMe(uid);
 
-      match /days/{d}     { allow read: if isMe(uid) || shaikhOf(uid); allow write: if isMe(uid); }
+      match /days/{d}     { allow read, write: if isMe(uid); }
+      match /shared/{d}   { allow read: if isMe(uid) || shaikhOf(uid); allow write: if isMe(uid); }
+      match /tk/{d}       { allow read: if isMe(uid) || shaikhOf(uid); allow write: if isMe(uid); }
       match /comments/{d} { allow read: if isMe(uid) || shaikhOf(uid); allow write: if shaikhOf(uid); allow delete: if isMe(uid); }
       match /guide/{d}    { allow read: if isMe(uid) || shaikhOf(uid); allow write: if shaikhOf(uid); allow delete: if isMe(uid); }
       match /ahwaal/{id} {

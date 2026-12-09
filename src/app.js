@@ -2,10 +2,10 @@ import { S, NZ, CK, SPOKEN, AYAT, DAYS, T, dk, pd, addD, today, ud, esc, normDay
 import { backend, hasFirebase } from "./backend.js";
 import * as N from "./native.js";
 import { NIY, speakable, hiFallback, defSifat } from "./niyyat.js";
-import { range, shift, rangeTitle, periodData, summary, summaryText, drawPdf, sn, dayName } from "./report.js";
+import { range, shift, rangeTitle, periodData, summary, summaryText, drawPdf, sn, dayName, PARTS } from "./report.js";
 
 /* ---------------- state ---------------- */
-const A = { seq: 0, be: null, user: null, me: null, role: null, shaikh: null, guide: null, myShaikh: null, seen: {}, days: {}, comments: {}, per: "w", anchor: today(), dayKey: today(), saaliks: null, sCache: {}, lang: "ur" };
+const A = { seq: 0, be: null, user: null, me: null, role: null, shaikh: null, guide: null, myShaikh: null, seen: {}, days: {}, comments: {}, per: "w", anchor: today(), dayKey: today(), saaliks: null, sCache: {}, shared: {}, lang: "ur" };
 try { A.lang = localStorage.getItem("nsd.lang") || "ur"; } catch (e) {}
 const t = k => (T[k] || [k, k])[A.lang === "ur" ? 1 : 0];
 const L = () => A.lang;
@@ -17,6 +17,33 @@ const cur = () => A.guide?.cur ?? A.me?.p?.cur ?? 0;
 // the Shaikh's own sifat if he wrote one; without a Shaikh, the saalik's own; otherwise the app's (Urdu or Roman)
 const sifatOf = (i, l = L()) => (A.shaikh?.sifat || {})[i] || (!A.me?.shaikhId ? (A.me?.p?.sifat || {})[i] : "") || defSifat(i, l);
 const shSifat = (i, l = L()) => (A.myShaikh?.sifat || {})[i] || defSifat(i, l);
+/* ---------------- the saalik's own items, sharing and report parts ---------------- */
+const PART_L = { n: ["Namaz", "نماز"], nw: ["Nawafil", "نوافل"], z: ["Azkaar", "اذکار"], t: ["Tilawat", "تلاوت"], m: ["Muraqaba", "مراقبہ"], kai: ["Kaifiyat", "کیفیات"], muh: ["Muhasaba", "محاسبہ"] };
+const partL = k => PART_L[k][A.lang === "ur" ? 1 : 0];
+// every extra item for reports: the Shaikh's azkaar, then the saalik's own azkaar and nawafil
+const extrasOf = (guide, p) => [...(guide?.mam?.extra || []),
+  ...(p?.myZ || []).filter(x => x.name).map(x => ({ key: "y_" + x.id, en: x.name, ur: x.name, g: "x" })),
+  ...(p?.myN || []).filter(x => x.name).map(x => ({ key: "w_" + x.id, en: x.name, ur: x.name, g: "n" }))];
+const shareP = () => { const s = A.me?.p?.share || {}; return { mode: s.mode || "ask", items: s.items || PARTS }; };
+// which part of the day a tick belongs to
+const keyPart = key => { const c = CK.find(x => x[0] === key); if (c) return c[4] === "n" ? "nw" : c[4]; if (/^[xy]_/.test(key)) return "z"; if (/^w_/.test(key)) return "nw"; return null; };
+// a copy of the day with only the parts the saalik chose to send
+function filterDay(d, inc) {
+  const o = { inc: [...inc], at: Date.now(), c: {}, cnt: {} };
+  if (inc.includes("n")) o.n = d.n;
+  for (const [k, v] of Object.entries(d.c || {})) if (inc.includes(keyPart(k))) o.c[k] = v;
+  for (const [k, v] of Object.entries(d.cnt || {})) if (inc.includes(keyPart(k))) o.cnt[k] = v;
+  if (inc.includes("t")) o.q = d.q;
+  if (inc.includes("m")) o.mur = d.mur;
+  if (inc.includes("kai")) o.kai = d.kai;
+  if (inc.includes("muh")) o.muh = d.muh;
+  return o;
+}
+async function shareDay(k, inc, quiet) {
+  const uid = uidMe(), d = await getDay(uid, k), o = filterDay(d, inc);
+  A.shared[k] = o; const r = await save(`users/${uid}/shared/${k}`, o, false, quiet); later("stats", updateStats, 1500); return r;
+}
+async function unshareDay(k) { const uid = uidMe(); delete A.shared[k]; await A.be.del(`users/${uid}/shared/${k}`).catch(() => {}); later("stats", updateStats, 1500); }
 const opts = sel => S.map((x, i) => `<option value="${i}"${i === sel ? " selected" : ""}>${i + 1}. ${esc(sn(i, L()))}</option>`).join("");
 
 /* ---------------- saving ---------------- */
@@ -46,16 +73,24 @@ function flushAll() { for (const [k, d] of Object.entries(deb)) { clearTimeout(d
 addEventListener("online", syncBadge); addEventListener("offline", syncBadge);
 document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden") flushAll(); });
 const saveMe = patch => { Object.assign(A.me, patch); try { localStorage.setItem("nsd.me." + uidMe(), JSON.stringify(A.me)); } catch (e) {} later("me", () => save("users/" + uidMe(), patch.p ? { ...patch, p: A.me.p } : patch)); };
-const saveDay = (uid, k) => later("day" + k, () => { save(`users/${uid}/days/${k}`, dayCache(uid)[k], false, true); if (uid === uidMe()) later("stats", updateStats, 4000); }, 2500);
+const saveDay = (uid, k) => later("day" + k, () => {
+  save(`users/${uid}/days/${k}`, dayCache(uid)[k], false, true);
+  if (uid !== uidMe()) return;
+  // a day already sent to Hazrat stays in step with the diary; with "always", every day is sent
+  const sp = shareP();
+  if (A.me.shaikhId && (A.shared[k] || sp.mode === "always")) shareDay(k, A.shared[k]?.inc || sp.items, true);
+  else later("stats", updateStats, 4000);
+}, 2500);
 
 // last 7 days, oldest first: q = a qaza that day, f = filled in, - = nothing written
-const week7 = c => [6, 5, 4, 3, 2, 1, 0].map(i => { const d = c[addD(today(), -i)]; return !d || !dayHas(d) ? "-" : Object.values(d.n || {}).includes("q") ? "q" : "f"; }).join("");
-/* weekly summary kept on the saalik's own record, so the Shaikh's list needs one read per saalik */
+const week7 = c => [6, 5, 4, 3, 2, 1, 0].map(i => { const d = c[addD(today(), -i)]; return !d ? "-" : Object.values(d.n || {}).includes("q") ? "q" : "f"; }).join("");
+/* weekly summary kept on the saalik's own record, so the Shaikh's list needs one read per saalik.
+   It is worked out from the shared days only: what the saalik did not send stays private. */
 function statsNow() {
-  const c = dayCache(uidMe()), r = periodData("w", today(), c, A.guide?.mam?.extra || []);
-  const has = Object.keys(c).filter(k => dayHas(c[k])).sort();
+  const c = A.shared, r = periodData("w", today(), c, extrasOf(A.guide, A.me.p), true);
+  const has = Object.keys(c).sort();
   const h = (A.guide?.history || []).filter(x => x.s === cur()).pop();
-  return { d7: week7(c), last: has[has.length - 1] || null, j: r.j, a: r.a, q: r.q, N: r.N, az: r.azPct, mur: r.mur, qd: r.qd, cd: r.cd, cur: cur(), since: h ? h.date : null, wk: range("w", today()).start };
+  return { v: 2, d7: week7(c), last: has[has.length - 1] || null, j: r.j, a: r.a, q: r.q, N: r.N, az: r.azPct, mur: r.mur, qd: r.qd, cd: r.cd, cur: cur(), since: h ? h.date : null, wk: range("w", today()).start };
 }
 function updateStats() {
   if (!A.me || A.role !== "saalik") return;
@@ -78,7 +113,7 @@ export async function boot() {
     if (!A.user || A.user.uid !== u.uid) return;
     const home = A.role === "shaikh" ? "#saaliks" : "#today";
     const h = location.hash.slice(1).split("/")[0];
-    const valid = (A.role === "shaikh" ? ["saaliks", "inbox", "settings", "s"] : ["today", "timer", "report", "ahwaal", "profile"]).concat(["privacy", "admin"]);
+    const valid = (A.role === "shaikh" ? ["saaliks", "inbox", "settings", "s"] : ["today", "timer", "report", "ahwaal", "profile", "tk"]).concat(["privacy", "admin"]);
     if (run.on && A.role === "saalik") history.replaceState(null, "", "#timer");
     else if (!valid.includes(h)) { history.replaceState(null, "", home); }
     route();
@@ -107,6 +142,8 @@ async function loadMe() {
     await loadLink();
     const ds = await A.be.list(`users/${uid}/days`, { gte: addD(today(), -13) }).catch(() => []);
     const c = dayCache(uid); ds.forEach(x => { const { id, ...rest } = x; if (!(id in c)) c[id] = normDay(rest); });
+    A.shared = {};
+    (await A.be.list(`users/${uid}/shared`, { gte: addD(today(), -13) }).catch(() => [])).forEach(x => { const { id, ...rest } = x; A.shared[id] = rest; });
     setTimeout(updateStats, 1500);
   } else {
     A.myShaikh = await A.be.get("shaikhs/" + uid).catch(() => null);
@@ -183,10 +220,12 @@ function route() {
   const hv = location.hash.slice(1).split("/")[0];
   if (hv === "privacy") return vPrivacy();
   if (hv === "admin" && A.admin) return vAdmin();
+  // the ta'aruf, ahwaal and kaifiyat must be written before anything else
+  if (A.role === "saalik" && !A.me.p.tkAt) return vTk(true);
   if (A.role === "saalik" && !A.me.p.setupDone) return vSetup();
   const [v, a, b] = location.hash.slice(1).split("/");
   if (A.role === "shaikh") {
-    if (v === "s" && a) return vSaalik(a, b || "taaruf");
+    if (v === "s" && a) return vSaalik(a, b || "tk");
     if (v === "inbox") return vInbox();
     if (v === "settings") return vShaikhSettings();
     return vSaaliks();
@@ -195,6 +234,7 @@ function route() {
   if (v === "report") return vReport();
   if (v === "ahwaal") return vAhwaal();
   if (v === "profile") return vProfile();
+  if (v === "tk") return vTk(false);
   return vToday();
 }
 
@@ -220,7 +260,18 @@ async function vToday() {
       : `<button class="chip${d.c[key] ? " on" : ""}" data-c="${key}" aria-pressed="${!!d.c[key]}">${esc(label)}</button>`;
   };
   const cnt = keys => keys.filter(x => d.c[x]).length + "/" + keys.length;
-  const zK = grp("z").map(c => c[0]), nK = grp("n").map(c => c[0]), tK = grp("t").map(c => c[0]), xK = extra.map(x => "x_" + x.id);
+  const myZ = (A.me.p.myZ || []).filter(x => x.name), myN = (A.me.p.myN || []).filter(x => x.name);
+  const zK = [...grp("z").map(c => c[0]), ...myZ.map(x => "y_" + x.id)], nK = [...grp("n").map(c => c[0]), ...myN.map(x => "w_" + x.id)], tK = grp("t").map(c => c[0]), xK = extra.map(x => "x_" + x.id);
+  const ownLink = `<a class="hint" href="#profile/own" style="display:inline-block;margin-top:8px">${t("ownLink")}</a>`;
+  // sending the day to Hazrat: off until the saalik sends it, with the parts he ticks
+  const sp = shareP(), sh = A.shared[k], yest = addD(today(), -1);
+  let pick = [...(sh?.inc || sp.items)];
+  const sentAt = sh ? (() => { const d = new Date(sh.at || Date.now()); return nfmt(String(d.getHours()).padStart(2, "0") + ":" + String(d.getMinutes()).padStart(2, "0")); })() : "";
+  const shareCard = !A.me.shaikhId || sp.mode === "never" ? "" : `<div class="card sec" id="shareCard"><div class="sech"><h2>${t("shareH")}</h2><small>${sh ? "✓ " + t("shareSent") + " " + esc(sentAt) : ""}</small></div>
+      <p class="hint">${sh ? (sp.mode === "always" ? t("shareAuto") : "") : t("shareNot")}</p>
+      <div class="chips" id="spk">${PARTS.map(x => `<button class="chip${pick.includes(x) ? " on" : ""}" data-sp="${x}" aria-pressed="${pick.includes(x)}">${esc(partL(x))}</button>`).join("")}</div>
+      <div class="row" style="margin-top:10px"><button class="btn pri" id="shGo">${sh ? t("shareUpd") : t("shareSend")}</button>${sh ? `<button class="btn" id="shUndo">${t("shareUndo")}</button>` : ""}</div></div>`;
+  const nudge = A.me.shaikhId && sp.mode === "ask" && k === today() && !A.shared[yest] && dayHas(dayCache(uid)[yest]) ? `<div class="note"><b>${t("shareYest")}</b> <button class="btn sm" id="shYest">${t("shareSee")}</button></div>` : "";
   const prayed = NZ.filter(([n]) => d.n[n] === "j" || d.n[n] === "a").length, murMin = d.mur.reduce((a, m) => a + (+m.min || 0), 0);
   let open = {}; try { open = JSON.parse(localStorage.getItem("nsd.open") || "{}"); } catch (e) {}
   const fold = (id, title, sum, body, def) => `<details class="card fold" data-f="${id}"${(open[id] ?? def) ? " open" : ""}><summary><h2>${title}</h2><small>${sum} <span class="chev">⌄</span></small></summary><div class="fb">${body}</div></details>`;
@@ -230,18 +281,20 @@ async function vToday() {
   const v = shell(t("appShort"), `${greet}
     <div class="dbar"><button class="btn" id="dPrev" aria-label="Previous day"><span class="flip"><svg class="chev2" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg></span></button><div class="ttl"><h2 class="hj">${esc(hijri(k, L(), A.me.p.hadj))}</h2><small>${esc(dayName(k, L()))}${k === today() ? " · " + t("today") : ""}</small></div><button class="btn" id="dNext" aria-label="Next day"><span class="flip"><svg class="chev2" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg></span></button></div>
     <div class="ayah"><div class="ar" lang="ar" dir="rtl">${esc(ay[0])}</div><div class="tr">${esc(U ? ay[1] : ay[2])} <span>(${esc(ay[3])})</span></div></div>
+    ${!A.me.shaikhId && k === today() ? `<div class="note">${t("waitLink")}</div>` : ""}${nudge}
     ${A.shaikh?.notice ? `<div class="banner"><b>${t("notice")}</b>${esc(A.shaikh.notice)}</div>` : ""}
     ${cm?.text ? `<div class="note"><span class="lb">${t("shaikhNote")}:</span> ${esc(cm.text)}</div>` : ""}
     <div class="prog"><div><b>${nfmt(prayed)}/${nfmt(5)}</b><span>${U ? "نمازیں" : "namaz"}</span></div><div><b>${nfmt(zK.filter(x => d.c[x]).length)}/${nfmt(zK.length)}</b><span>${t("azkarH")}</span></div><div><b>${nfmt(murMin)}</b><span>${U ? "منٹ مراقبہ" : "min muraqaba"}</span></div></div>
     <div class="card"><div class="sech"><h2>${t("namazH")}</h2><small>${U ? "دبائیں: جماعت ← انفرادی ← قضا" : "Tap: jamaat → alone → qaza"}</small></div><div class="nzrow">${NZ.map(nzBox).join("")}</div></div>
-    ${fold("z", t("azkarH"), nfmt(cnt(zK)), `<div class="chips">${grp("z").map(([key, en, ur, tb]) => chip(key, lab(en, ur), tb)).join("")}</div>`, true)}
+    ${fold("z", t("azkarH"), nfmt(cnt(zK)), `<div class="chips">${grp("z").map(([key, en, ur, tb]) => chip(key, lab(en, ur), tb)).join("")}${myZ.map(x => chip("y_" + x.id, x.name, null, +x.n || 0)).join("")}</div>${ownLink}`, true)}
     ${extra.length ? fold("x", t("extraH"), nfmt(cnt(xK)), `<div class="chips">${extra.map(x => chip("x_" + x.id, lab(x.en || x.ur, x.ur || x.en), null, +x.n || 0)).join("")}</div>`, true) : ""}
-    ${fold("n", t("nawafilH"), nfmt(cnt(nK)), `<div class="chips">${grp("n").map(([key, en, ur]) => chip(key, lab(en, ur))).join("")}</div>`, false)}
+    ${fold("n", t("nawafilH"), nfmt(cnt(nK)), `<div class="chips">${grp("n").map(([key, en, ur]) => chip(key, lab(en, ur))).join("")}${myN.map(x => chip("w_" + x.id, x.name)).join("")}</div>${ownLink}`, false)}
     ${fold("t", U ? "تلاوت" : "Tilawat", (d.q.amt ? esc(d.q.amt) + " · " : "") + nfmt(cnt(tK)), `<div class="chips"><button class="chip${d.q.done ? " on" : ""}" id="qDone">${t("quranDone")}</button>${grp("t").map(([key, en, ur]) => chip(key, lab(en, ur))).join("")}</div>
       <label class="f"><span>${t("quranAmt")}</span><input type="text" id="qAmt" value="${esc(d.q.amt)}"></label>`, false)}
     ${fold("m", t("murH"), nfmt(murMin) + " " + t("min"), `<p class="hint">${t("murHint")}</p><div id="mur">${d.mur.map((m, i) => `<div class="mr"><select data-mi="${i}" class="ms" aria-label="Sabaq">${opts(m.s)}</select><input class="mm" data-mi="${i}" type="number" inputmode="numeric" min="0" value="${m.min}" aria-label="${t("min")}"><button class="x" data-mx="${i}" aria-label="Remove">×</button></div>`).join("")}</div><button class="btn sm" id="mAdd">${t("addRow")}</button>`, false)}
     ${fold("k", U ? "کیفیات و محاسبہ" : "Kaifiyat and muhasaba", (d.kai || d.muh) ? "✓" : "", `<h3 class="lb">${t("kaiH")}</h3><textarea id="kai" placeholder="${t("kaiPh")}">${esc(d.kai)}</textarea>
-      <h3 class="lb" style="margin-top:10px">${t("muhH")}</h3><div class="sifat"><b>${t("sifatOf")} ${esc(sn(cur(), L()))}:</b> ${sifatOf(cur()) ? esc(sifatOf(cur())) : `<span class="hint">${t("noSifat")}</span>`}</div><textarea id="muh" placeholder="${t("muhPh")}">${esc(d.muh)}</textarea>`, true)}`);
+      <h3 class="lb" style="margin-top:10px">${t("muhH")}</h3><div class="sifat"><b>${t("sifatOf")} ${esc(sn(cur(), L()))}:</b> ${sifatOf(cur()) ? esc(sifatOf(cur())) : `<span class="hint">${t("noSifat")}</span>`}</div><textarea id="muh" placeholder="${t("muhPh")}">${esc(d.muh)}</textarea>`, true)}
+    ${shareCard}`);
   const ch = () => saveDay(uid, k);
   v.querySelector("#dPrev").onclick = () => { A.dayKey = addD(A.dayKey, -1); vToday(); };
   v.querySelector("#dNext").onclick = () => { A.dayKey = addD(A.dayKey, 1); vToday(); };
@@ -258,6 +311,11 @@ async function vToday() {
   on(v, ".mm", "change", (e, s) => { d.mur[+s.dataset.mi].min = Math.max(0, +s.value || 0); ch(); });
   on(v, "[data-mx]", "click", (e, b) => { d.mur.splice(+b.dataset.mx, 1); ch(); vToday(); });
   v.querySelector("#mAdd").onclick = () => { d.mur.push({ s: cur(), min: 30 }); ch(); vToday(); };
+  on(v, "[data-sp]", "click", (e, b) => { const x = b.dataset.sp; pick = pick.includes(x) ? pick.filter(y => y !== x) : [...pick, x]; b.classList.toggle("on", pick.includes(x)); b.setAttribute("aria-pressed", pick.includes(x)); });
+  const go = v.querySelector("#shGo");
+  if (go) go.onclick = async () => { if (!pick.length) return; go.disabled = true; flushAll(); const r = await shareDay(k, PARTS.filter(x => pick.includes(x))); if (r !== "err" && my === A.seq) vToday(); else go.disabled = false; };
+  const un = v.querySelector("#shUndo"); if (un) un.onclick = async () => { await unshareDay(k); if (my === A.seq) vToday(); };
+  const ny = v.querySelector("#shYest"); if (ny) ny.onclick = () => { A.dayKey = yest; vToday(); };
 }
 
 /* tasbeeh counter */
@@ -502,33 +560,44 @@ async function testVoice(m) {
   }
 
 /* ================= REPORT (shared) ================= */
-async function loadRange(uid, per, anchor) {
+// the diary itself, or (for the Shaikh) only the days the saalik sent
+async function loadRange(uid, per, anchor, shared) {
   const { start, n } = range(per, anchor), end = addD(start, n - 1);
-  const list = await A.be.list(`users/${uid}/days`, { gte: start, lte: end }).catch(() => []);
+  const list = await A.be.list(`users/${uid}/${shared ? "shared" : "days"}`, { gte: start, lte: end }).catch(() => []);
+  if (shared) { const c = {}; list.forEach(x => { const { id, ...rest } = x; c[id] = { ...normDay(rest), inc: rest.inc || PARTS }; }); return c; }
   const c = dayCache(uid); list.forEach(x => { const { id, ...rest } = x; c[id] = normDay(rest); });
   return c;
 }
-// who: {uid, name, age, bait, shaikhName, cur, guide, sifat}
+// who: {uid, name, age, bait, shaikhName, cur, guide, sifat, extra, shared, after}
+// shared: the Shaikh's view, built from the days the saalik sent; otherwise the saalik chooses the parts
 async function reportInto(box, who) {
+  const mine = !who.shared;
+  const inc0 = mine ? (A.me.p.pdfInc || PARTS) : null;
   box.innerHTML = `<div class="seg" role="group" id="per" style="max-width:480px;margin:0 auto 12px">${[["w", "p1w"], ["2w", "p2w"], ["m", "p1m"]].map(([p, k]) => `<button data-p="${p}" aria-pressed="${A.per === p}">${t(k)}</button>`).join("")}</div>
     <div class="dbar"><button class="btn" id="wPrev" aria-label="Previous"><span class="flip"><svg class="chev2" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg></span></button><div class="ttl"><h2 style="font-size:18px">${esc(rangeTitle(A.per, A.anchor, L()))}</h2></div><button class="btn" id="wNext" aria-label="Next"><span class="flip"><svg class="chev2" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg></span></button></div>
+    ${mine ? `<details class="card fold" id="incBox"><summary><h2 style="font-size:15px">${t("pdfInc")}</h2><small>${nfmt(inc0.length)}/${nfmt(PARTS.length)} <span class="chev">⌄</span></small></summary><div class="fb"><div class="chips">${PARTS.map(x => `<button class="chip${inc0.includes(x) ? " on" : ""}" data-inc="${x}" aria-pressed="${inc0.includes(x)}">${esc(partL(x))}</button>`).join("")}</div></div></details>` : ""}
     <div id="rbody"><p class="empty">…</p></div>`;
+  if (mine) on(box, "[data-inc]", "click", (e, b) => { const x = b.dataset.inc, cur0 = A.me.p.pdfInc || PARTS, nx = cur0.includes(x) ? cur0.filter(y => y !== x) : PARTS.filter(y => cur0.includes(y) || y === x); if (!nx.length) return; saveMe({ p: { ...A.me.p, pdfInc: nx } }); reportInto(box, who).then(() => { const ib = box.querySelector("#incBox"); if (ib) ib.open = true; }); });
   box.querySelectorAll("#per button").forEach(b => b.onclick = () => { A.per = b.dataset.p; reportInto(box, who); });
   box.querySelector("#wPrev").onclick = () => { A.anchor = shift(A.per, A.anchor, -1); reportInto(box, who); };
   box.querySelector("#wNext").onclick = () => { A.anchor = shift(A.per, A.anchor, 1); reportInto(box, who); };
-  const days = await loadRange(who.uid, A.per, A.anchor);
+  const days = await loadRange(who.uid, A.per, A.anchor, who.shared);
   if (!box.isConnected) return;
-  const extra = who.guide?.mam?.extra || [];
-  const r = periodData(A.per, A.anchor, days, extra), secs = summary(r, L(), who.cur, who.sifat(L()));
+  const extra = who.extra || [];
+  const r = periodData(A.per, A.anchor, days, extra, !!who.shared);
+  // the Shaikh sees the parts that were sent on at least one of these days
+  const inc = mine ? inc0 : PARTS.filter(x => r.cks.some(k => (days[k].inc || PARTS).includes(x)));
+  const secs = summary(r, L(), who.cur, who.sifat(L()), inc), has = x => inc.includes(x);
   const n = nfmt;
-  box.querySelector("#rbody").innerHTML = `<div class="kps">${[[n(r.j) + "/" + n(r.N), t("kNamaz")], [n(r.q), t("kQaza"), r.q > 0], [n(r.azPct) + "%", t("kAzkar")], [n(r.hrs), t("kMur")], [n(r.qd) + "/" + n(r.cd), t("kQuran")]].map(([v, l, bad]) => `<div class="kp"><b class="${bad ? "bad" : ""}">${esc(v)}</b><span>${esc(l)}</span></div>`).join("")}</div>
+  const kps = [has("n") && [n(r.j) + "/" + n(r.N), t("kNamaz")], has("n") && [n(r.q), t("kQaza"), r.q > 0], has("z") && [n(r.azPct) + "%", t("kAzkar")], has("m") && [n(r.hrs), t("kMur")], has("t") && [n(r.qd) + "/" + n(r.td), t("kQuran")]].filter(Boolean);
+  box.querySelector("#rbody").innerHTML = `<div class="kps">${(r.cd ? kps : []).map(([v, l, bad]) => `<div class="kp"><b class="${bad ? "bad" : ""}">${esc(v)}</b><span>${esc(l)}</span></div>`).join("")}</div>
     <div class="sum">${secs.map(sec => { let h = `<h3>${esc(sec.h)}</h3>`, ul = false; sec.items.forEach(x => { if (x.k === "li" && !ul) { h += "<ul>"; ul = true; } if (x.k !== "li" && ul) { h += "</ul>"; ul = false; } h += x.k === "li" ? `<li>${esc(x.t)}</li>` : x.k === "day" ? `<h4>${esc(x.t)}</h4>` : x.k === "lab" ? `<p><span class="lb">${esc(x.l)}:</span> ${esc(x.t)}</p>` : `<p>${esc(x.t)}</p>`; }); return h + (ul ? "</ul>" : ""); }).join("")}</div>
     <div class="row" style="margin-top:14px"><button class="btn pri" id="bPdf">${t("pdf")}</button><span id="pdfShareBox" class="row"></span></div><p class="hint" id="pdfMsg" style="overflow-wrap:anywhere"></p>`;
   box.querySelector("#bPdf").onclick = async () => {
     const msg = box.querySelector("#pdfMsg"), btn = box.querySelector("#bPdf"); msg.textContent = t("pdfDraw"); btn.disabled = true;
     try {
-      const rUr = periodData(A.per, A.anchor, days, extra);
-      const blob = await Promise.race([drawPdf({ per: A.per, anchor: A.anchor, name: who.name, age: who.age, shaikh: who.shaikhName, bait: who.bait, cur: who.cur, r: rUr, secs: summary(rUr, "ur", who.cur, who.sifat("ur")), hadj: A.me?.p?.hadj }),
+      const rUr = periodData(A.per, A.anchor, days, extra, !!who.shared);
+      const blob = await Promise.race([drawPdf({ per: A.per, anchor: A.anchor, name: who.name, age: who.age, shaikh: who.shaikhName, bait: who.bait, cur: who.cur, r: rUr, inc, secs: summary(rUr, "ur", who.cur, who.sifat("ur"), inc), hadj: A.me?.p?.hadj }),
         new Promise((_, rej) => setTimeout(() => rej(new Error("Preparing pages timed out")), 60000))]);
       const { start, n: cnt } = range(A.per, A.anchor);
       const fname = `Sulook-report_${start}_to_${addD(start, cnt - 1)}.pdf`;
@@ -542,12 +611,13 @@ async function reportInto(box, who) {
     } catch (e) { console.error(e); msg.textContent = t("pdfErr") + " (" + String((e && (e.message || e)) || "").slice(0, 120) + ")"; }
     btn.disabled = false;
   };
+  if (who.after) who.after(days, r);
 }
 const baitText = p => p?.baitDate ? (() => { const y = (Date.now() - pd(p.baitDate).getTime()) / (365.25 * 864e5); return (A.lang === "ur" ? ud(Math.max(0, Math.floor(y * 10) / 10)) + " سال" : Math.max(0, Math.floor(y * 10) / 10) + " years"); })() : "";
 function vReport() {
   const v = shell(t("tReport"), `<div id="rep"></div>`);
   const p = A.me.p;
-  reportInto(v.querySelector("#rep"), { uid: uidMe(), name: p.name || A.me.name, age: p.age, bait: p.baitDate ? ud(pd(p.baitDate).getFullYear()) : "", shaikhName: A.shaikh?.name || "", cur: cur(), guide: A.guide, sifat: l => sifatOf(cur(), l) });
+  reportInto(v.querySelector("#rep"), { uid: uidMe(), name: p.name || A.me.name, age: p.age, bait: p.baitDate ? ud(pd(p.baitDate).getFullYear()) : "", shaikhName: A.shaikh?.name || "", cur: cur(), guide: A.guide, extra: extrasOf(A.guide, p), sifat: l => sifatOf(cur(), l) });
 }
 
 /* ================= SAALIK: AHWAAL ================= */
@@ -567,7 +637,7 @@ async function vAhwaal() {
     const text = v.querySelector("#aTxt").value.trim(); if (!text) return;
     v.querySelector("#aSend").disabled = true;
     let sumTxt = "";
-    if (v.querySelector("#aAtt").checked) { const days = await loadRange(uid, "2w", today()); const r = periodData("2w", today(), days, A.guide?.mam?.extra || []); sumTxt = rangeTitle("2w", today(), "ur") + "\n\n" + summaryText(summary(r, "ur", cur(), sifatOf(cur(), "ur"))); }
+    if (v.querySelector("#aAtt").checked) { const days = await loadRange(uid, "2w", today()); const r = periodData("2w", today(), days, extrasOf(A.guide, A.me.p)); sumTxt = rangeTitle("2w", today(), "ur") + "\n\n" + summaryText(summary(r, "ur", cur(), sifatOf(cur(), "ur"))); }
     const now = Date.now();
     const p = A.be.add(`users/${uid}/ahwaal`, { shaikhId: A.me.shaikhId, at: now, text, summary: sumTxt, reply: "", replyAt: 0 });
     await Promise.race([p, new Promise(r => setTimeout(r, 2500))]);
@@ -589,12 +659,19 @@ function vProfile() {
   const F = (id, k, type = "text", extra = "") => `<label class="f"><span>${t(k)}</span><input type="${type}" id="${id}" value="${esc(p[id] || "")}" ${extra}></label>`;
   const v = shell(t("tProfile"), `
     <div class="card"><h2 class="h2">${t("taarufH")}</h2><div class="grid2">
-      ${F("name", "name")}${F("age", "age", "number", 'inputmode="numeric" min="5" max="120"')}${F("city", "city")}${F("work", "work")}${F("family", "family")}${F("baitDate", "baitDate", "date")}${F("prevSilsila", "prevSilsila")}${F("health", "health")}</div>
+      ${F("name", "name")}${F("father", "father")}${F("age", "age", "number", 'inputmode="numeric" min="5" max="120"')}${F("city", "city")}${F("phone", "phone", "tel")}${F("work", "work")}${F("family", "family")}${F("baitDate", "baitDate", "date")}${F("prevSilsila", "prevSilsila")}${F("health", "health")}</div>
       <label class="f"><span>${t("about")}</span><textarea id="about">${esc(p.about || "")}</textarea></label></div>
+    <div class="card sec"><div class="sech"><h2 class="h2" style="margin:0">${t("tkH")}</h2><a class="btn sm pri" href="#tk" style="display:inline-flex;align-items:center;text-decoration:none">${t("tkOpen")}</a></div><p class="hint">${t("tkGateHint")}</p></div>
     <div class="card sec"><h2 class="h2">${t("shaikhH")}</h2>
-      ${A.me.shaikhId ? `<p><span class="lb">${t("linked")}:</span> ${esc(A.shaikh?.name || "")}</p><button class="btn sm" id="unl">${t("unlink")}</button>`
-        : `<div class="row"><input type="text" id="code" placeholder="${t("code")}" style="max-width:200px;text-transform:uppercase;direction:ltr" autocapitalize="characters"><button class="btn pri" id="lnk">${t("link")}</button></div><p class="hint" id="cMsg"></p>`}
+      ${A.me.shaikhId ? `<p><span class="lb">${t("linked")}:</span> ${esc(A.shaikh?.name || "")}</p>` : `<p class="hint">${t("waitLink")}</p>`}
+      ${F("shName", "shName")}
       <label class="f"><span>${t("curSabaq")}${g ? " · " + t("givenBy") : ""}</span><select id="cur"${g ? " disabled" : ""}>${opts(cur())}</select></label></div>
+    <div class="card sec" id="shareBox"><h2 class="h2">${t("sharePrefH")}</h2><p class="hint">${t("sharePrefHint")}</p>
+      <label class="f"><span>${t("shareMode")}</span><select id="shMode">${[["ask", "mAsk"], ["always", "mAlways"], ["never", "mNever"]].map(([m, k]) => `<option value="${m}"${shareP().mode === m ? " selected" : ""}>${t(k)}</option>`).join("")}</select></label>
+      <h3 class="lb" style="display:block;margin:12px 0 8px">${t("shareParts")}</h3><div class="chips">${PARTS.map(x => `<button class="chip${shareP().items.includes(x) ? " on" : ""}" data-shp="${x}" aria-pressed="${shareP().items.includes(x)}">${esc(partL(x))}</button>`).join("")}</div></div>
+    <div class="card sec" id="ownBox"><h2 class="h2">${t("ownH")}</h2><p class="hint">${t("ownHint")}</p>
+      <h3 class="lb" style="display:block;margin:4px 0 8px">${t("ownZ")}</h3>${(p.myZ || []).map((x, i) => `<div class="mr"><input type="text" data-oz="${i}" value="${esc(x.name || "")}" placeholder="${t("ownName")}" aria-label="${t("ownName")}"><input type="number" data-ozn="${i}" min="0" inputmode="numeric" value="${+x.n || ""}" placeholder="${t("countOpt")}" aria-label="${t("countOpt")}"><button class="x" data-ozx="${i}" aria-label="Remove">×</button></div>`).join("")}<button class="btn sm" id="ozAdd">${t("ownAdd")}</button>
+      <h3 class="lb" style="display:block;margin:14px 0 8px">${t("ownN")}</h3>${(p.myN || []).map((x, i) => `<div class="mr"><input type="text" data-on="${i}" value="${esc(x.name || "")}" placeholder="${t("ownName")}" aria-label="${t("ownName")}" style="grid-column:span 2"><button class="x" data-onx="${i}" aria-label="Remove">×</button></div>`).join("")}<button class="btn sm" id="onAdd">${t("ownAdd")}</button></div>
     <div class="card sec"><h2 class="h2">${t("langH")}</h2><div class="grid2">
       <label class="f"><span>${t("lang")}</span><select id="lng"><option value="ur"${A.lang === "ur" ? " selected" : ""}>اردو</option><option value="en"${A.lang === "en" ? " selected" : ""}>English</option></select></label>
       <label class="f"><span>${t("annLang")}</span><select id="ann"><option value="ur">اردو</option><option value="en">English</option><option value="off">${t("annOff")}</option></select></label>
@@ -612,13 +689,25 @@ function vProfile() {
   v.querySelector("#ann").value = annMode();
   v.querySelector("#vList").onclick = () => voicePicker(v.querySelector("#vRows"));
   v.querySelector("#hadj").onchange = e => saveMe({ p: { ...A.me.p, hadj: +e.target.value } });
-  ["name", "age", "city", "work", "family", "baitDate", "prevSilsila", "health", "about"].forEach(id => { const el = v.querySelector("#" + id); el.addEventListener("input", () => { const np = { ...A.me.p, [id]: el.value }; const patch = { p: np }; if (id === "name") patch.name = el.value; saveMe(patch); }); });
+  ["name", "father", "age", "city", "phone", "work", "family", "baitDate", "prevSilsila", "health", "about", "shName"].forEach(id => { const el = v.querySelector("#" + id); el.addEventListener("input", () => { const np = { ...A.me.p, [id]: el.value }; const patch = { p: np }; if (id === "name") patch.name = el.value; saveMe(patch); }); });
   v.querySelector("#ann").onchange = e => saveMe({ p: { ...A.me.p, ann: e.target.value } });
   v.querySelector("#lng").onchange = e => setLang(e.target.value);
   if (!g) v.querySelector("#cur").onchange = e => saveMe({ p: { ...A.me.p, cur: +e.target.value } });
   on(v, "[data-sf]", "input", (e, ta) => saveMe({ p: { ...A.me.p, sifat: { ...(A.me.p.sifat || {}), [ta.dataset.sf]: ta.value } } }));
-  if (v.querySelector("#lnk")) v.querySelector("#lnk").onclick = () => linkShaikh(v, vProfile);
-  if (v.querySelector("#unl")) v.querySelector("#unl").onclick = async () => { await save("users/" + uidMe(), { shaikhId: null, linkCode: null }); A.me.shaikhId = null; await loadLink(); vProfile(); };
+  // sharing preferences
+  v.querySelector("#shMode").onchange = e => saveMe({ p: { ...A.me.p, share: { ...shareP(), mode: e.target.value } } });
+  on(v, "[data-shp]", "click", (e, b) => { const it = shareP().items, x = b.dataset.shp, nx = it.includes(x) ? it.filter(y => y !== x) : PARTS.filter(y => it.includes(y) || y === x); saveMe({ p: { ...A.me.p, share: { ...shareP(), items: nx } } }); b.classList.toggle("on", nx.includes(x)); b.setAttribute("aria-pressed", nx.includes(x)); });
+  // own azkaar and nawafil
+  const own = (key, fn, redraw) => { const list = (A.me.p[key] || []).map(x => ({ ...x })); fn(list); saveMe({ p: { ...A.me.p, [key]: list } }); if (redraw) { const y = window.scrollY; vProfile(); window.scrollTo(0, y); } };
+  const nid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 5);
+  on(v, "[data-oz]", "input", (e, i) => own("myZ", l => { l[+i.dataset.oz].name = i.value; }));
+  on(v, "[data-ozn]", "input", (e, i) => own("myZ", l => { l[+i.dataset.ozn].n = Math.max(0, +i.value || 0); }));
+  on(v, "[data-ozx]", "click", (e, b) => own("myZ", l => l.splice(+b.dataset.ozx, 1), true));
+  on(v, "[data-on]", "input", (e, i) => own("myN", l => { l[+i.dataset.on].name = i.value; }));
+  on(v, "[data-onx]", "click", (e, b) => own("myN", l => l.splice(+b.dataset.onx, 1), true));
+  v.querySelector("#ozAdd").onclick = () => own("myZ", l => l.push({ id: nid(), name: "", n: 0 }), true);
+  v.querySelector("#onAdd").onclick = () => own("myN", l => l.push({ id: nid(), name: "" }), true);
+  if (location.hash === "#profile/own") setTimeout(() => v.querySelector("#ownBox")?.scrollIntoView({ block: "start" }), 50);
   v.querySelector("#rSave").onclick = async () => {
     const r = { m: v.querySelector("#rM").value, e: v.querySelector("#rE").value, k: v.querySelector("#rK").value };
     try { localStorage.setItem("nsd.rem", JSON.stringify(r)); } catch (e) {}
@@ -637,12 +726,12 @@ async function loadSaaliks(force) {
   await Promise.all(list.map(async u => {
     A.sCache[u.id] = u;
     let st = u.st;
-    if (!st || st.wk !== wk) {
-      // older app versions, or no entry yet this week: work it out from the days
-      const ds = await A.be.list(`users/${u.id}/days`, { gte: addD(today(), -13) }).catch(() => []);
-      const c = dayCache(u.id); ds.forEach(x => { const { id, ...rest } = x; c[id] = normDay(rest); });
-      const r = periodData("w", today(), c, []); const has = ds.filter(x => dayHas(x)).map(x => x.id).sort();
-      st = { ...(st || {}), d7: week7(c), last: has[has.length - 1] || st?.last || null, j: r.j, a: r.a, q: r.q, N: r.N, az: r.azPct, mur: r.mur, qd: r.qd, cd: r.cd };
+    if (!st || st.wk !== wk || st.v !== 2) {
+      // older app versions, or no entry yet this week: work it out from the days the saalik sent
+      const ds = await A.be.list(`users/${u.id}/shared`, { gte: addD(today(), -13) }).catch(() => []);
+      const c = {}; ds.forEach(x => { const { id, ...rest } = x; c[id] = { ...normDay(rest), inc: rest.inc || PARTS }; });
+      const r = periodData("w", today(), c, [], true); const has = ds.map(x => x.id).sort();
+      st = { ...(st || {}), d7: week7(c), last: has[has.length - 1] || null, j: r.j, a: r.a, q: r.q, N: r.N, az: r.azPct, mur: r.mur, qd: r.qd, cd: r.cd };
     }
     u.stv = st;
     u.last = st.last || null;
@@ -663,7 +752,7 @@ async function vSaaliks() {
   const v = shell(A.myShaikh?.name || t("tSaaliks"), `<div class="loading" style="min-height:40vh"><div class="spin"></div></div>`);
   const list = await loadSaaliks(true);
   if (my !== A.seq) return;
-  if (!list.length) { v.innerHTML = `<div class="card" style="text-align:center"><p>${t("noSaaliks")}</p><div class="code">${esc(A.myShaikh?.code || "—")}</div><a href="#settings" class="hint">${t("tSettings")}</a></div>`; shellDot(); return; }
+  if (!list.length) { v.innerHTML = `<div class="card" style="text-align:center"><p>${t("noSaaliks2")}</p></div>`; shellDot(); return; }
   const cities = [...new Set(list.map(u => (u.p?.city || "").trim()).filter(Boolean))].sort();
   const att = list.filter(u => u.att).length, unr = list.filter(u => u.unread).length;
   v.innerHTML = `<input type="search" id="q" class="search" placeholder="🔍 ${U ? "سالک کا نام تلاش کریں" : "Search by name"}" value="${esc(sQuery)}">
@@ -675,7 +764,7 @@ async function vSaaliks() {
     v.querySelector("#sl").innerHTML = rows.length ? rows.map(u => {
       const c = u.guide?.cur ?? u.stv?.cur ?? u.p?.cur ?? 0, w = u.wk, d7 = (u.stv?.d7 || "-------").split("");
       const quiet = u.gap >= 3 && u.gap < 99 ? `<span class="tag">${nfmt(u.gap)} ${U ? "دن سے خاموش" : "days quiet"}</span>` : "";
-      return `<a class="sc row2${u.att ? " att" : ""}" href="#s/${esc(u.id)}/${u.unread ? "ahwaal" : "taaruf"}"><div class="av">${esc(sName(u).trim().charAt(0) || "؟")}</div><div class="b">
+      return `<a class="sc row2${u.att ? " att" : ""}" href="#s/${esc(u.id)}/${u.unread ? "ahwaal" : "tk"}"><div class="av">${esc(sName(u).trim().charAt(0) || "؟")}</div><div class="b">
         <div><strong>${esc(sName(u))}</strong> ${u.unread ? `<span class="tag">${t("newAhwaal")}</span>` : ""} ${quiet}</div>
         <div class="m">${esc(sn(c, L()))}${sabaqSince(u) ? " · " + sabaqSince(u) : ""} · ${t("lastEntry")}: ${esc(lastTxt(u))}</div>
         <div class="d7" title="7">${d7.map(x => `<i class="${x === "q" ? "q" : x === "f" ? "" : "o"}"></i>`).join("")}</div>
@@ -705,13 +794,17 @@ async function vSaalik(uid, tab) {
   if (u.guide === undefined) u.guide = await A.be.get(`users/${uid}/guide/main`).catch(() => null);
   if (my !== A.seq) return;
   const c = u.guide?.cur ?? u.p?.cur ?? 0;
-  const tabs = [["taaruf", "sTaaruf"], ["ahwaal", "sAhwaal"], ["kai", "sKai"], ["report", "sReport"], ["guide", "sGuide"]];
+  const tabs = [["tk", "sTk"], ["days", "sDays"], ["ahwaal", "sLetters"], ["guide", "sGuide"]];
   const v = shell(sName(u), `<div class="card"><div class="t"><strong>${esc(sn(c, L()))}</strong>${sabaqSince(u) ? ` <span class="hint">· ${esc(sabaqSince(u))} ${t("onSabaq")}</span>` : ""}</div><div class="hint">${t("lastEntry")}: ${esc(lastTxt(u))}</div></div>
     <nav class="stabs">${tabs.map(([k, l]) => `<a href="#s/${esc(uid)}/${k}" ${tab === k ? 'aria-current="page"' : ""}>${t(l)}${k === "ahwaal" && u.unread ? " •" : ""}</a>`).join("")}</nav><div id="sb" class="sec"></div>`, { back: "#saaliks", tab: "saaliks" });
   const sb = v.querySelector("#sb"), p = u.p || {};
-  if (tab === "taaruf") {
-    const rows = [["name", p.name || u.name], ["age", p.age], ["city", p.city], ["work", p.work], ["family", p.family], ["baitDate", p.baitDate ? p.baitDate + (baitText(p) ? " (" + baitText(p) + ")" : "") : ""], ["prevSilsila", p.prevSilsila], ["health", p.health], ["about", p.about]];
+  if (tab === "tk") {
+    const tk = await A.be.get(`users/${uid}/tk/main`).catch(() => null);
+    if (my !== A.seq) return;
+    const adds = (tk?.add || []).map(x => x.at).sort((a, b) => b - a);
+    const rows = [["name", p.name || u.name], ["father", p.father], ["age", p.age], ["city", p.city], ["phone", p.phone], ["work", p.work], ["family", p.family], ["baitDate", p.baitDate ? p.baitDate + (baitText(p) ? " (" + baitText(p) + ")" : "") : ""], ["prevSilsila", p.prevSilsila], ["health", p.health], ["about", p.about]];
     sb.innerHTML = `<div class="card"><dl class="kv">${rows.map(([k, val]) => `<dt>${t(k)}</dt><dd>${esc(val || "—")}</dd>`).join("")}<dt>Email</dt><dd style="direction:ltr;text-align:start">${esc(u.email || "")}</dd></dl></div>
+      <div class="card sec">${tk ? `<p class="hint" style="margin:0">${esc(dateTxt(tk.at))}${adds.length ? " · " + t("tkAdds") + ": " + adds.map(dateTxt).map(esc).join("، ") : ""}</p>` : ""}${TKS.map(([sk, lk]) => tkSecHtml(tk, sk, lk)).join("")}</div>
       <div class="card sec"><h2 class="h2">${t("history")}</h2>${(u.guide?.history || []).length ? `<ul>${[...u.guide.history].reverse().map(h => `<li><b>${esc(sn(h.s, L()))}</b> · ${esc(dayName(h.date, L()))}${h.note ? "<br><span class='hint'>" + esc(h.note) + "</span>" : ""}</li>`).join("")}</ul>` : `<p class="hint">—</p>`}</div>`;
   } else if (tab === "ahwaal") {
     const ls = (await A.be.list(`users/${uid}/ahwaal`).catch(() => [])).sort((a, b) => b.at - a.at);
@@ -720,18 +813,17 @@ async function vSaalik(uid, tab) {
     sb.innerHTML = ls.length ? ls.map(a => `<div class="letter">${letterHtml(a).replace(/^<div class="letter">|<\/div>$/g, "")}
       <label class="f"><span>${t("writeReply")}</span><textarea data-rid="${esc(a.id)}">${esc(a.reply || "")}</textarea></label><button class="btn sm pri" data-send="${esc(a.id)}" style="margin-top:6px">${t("sendReply")}</button></div>`).join("") : `<p class="empty">${t("noLetters")}</p>`;
     on(sb, "[data-send]", "click", async (e, b) => { const id = b.dataset.send, txt = sb.querySelector(`[data-rid="${CSS.escape(id)}"]`).value.trim(); if (!txt) return; await save(`users/${uid}/ahwaal/${id}`, { reply: txt, replyAt: Date.now() }, true); vSaalik(uid, "ahwaal"); });
-  } else if (tab === "kai") {
-    const from = addD(today(), -29);
-    const ds = await A.be.list(`users/${uid}/days`, { gte: from }).catch(() => []);
-    const cms = await A.be.list(`users/${uid}/comments`, { gte: from }).catch(() => []); const cm = Object.fromEntries(cms.map(x => [x.id, x.text]));
-    if (my !== A.seq) return;
-    const rows = ds.filter(x => x.kai || x.muh).sort((a, b) => a.id < b.id ? 1 : -1);
-    const sf = shSifat(c);
-    sb.innerHTML = (sf ? `<div class="sifat"><b>${t("sifatOf")} ${esc(sn(c, L()))}:</b> ${esc(sf)}</div>` : "") + (rows.length ? rows.map(x => `<div class="letter"><div class="lb">${esc(dayName(x.id, L()))}</div>${x.kai ? `<p><span class="lb">${t("kaiH")}:</span> ${esc(x.kai)}</p>` : ""}${x.muh ? `<p><span class="lb">${t("muhH")}:</span> ${esc(x.muh)}</p>` : ""}
-      <label class="f"><span>${t("comment")}</span><textarea data-cd="${esc(x.id)}" style="min-height:70px">${esc(cm[x.id] || "")}</textarea></label><button class="btn sm" data-cs="${esc(x.id)}" style="margin-top:6px">${t("saveNote")}</button></div>`).join("") : `<p class="empty">—</p>`);
-    on(sb, "[data-cs]", "click", async (e, b) => { const id = b.dataset.cs, txt = sb.querySelector(`[data-cd="${id}"]`).value.trim(); await save(`users/${uid}/comments/${id}`, { text: txt, at: Date.now() }, false); });
-  } else if (tab === "report") {
-    reportInto(sb, { uid, name: p.name || u.name, age: p.age, bait: p.baitDate ? ud(pd(p.baitDate).getFullYear()) : "", shaikhName: A.myShaikh?.name || "", cur: c, guide: u.guide, sifat: l => shSifat(c, l) });
+  } else if (tab === "days") {
+    // only the days the saalik sent, with the parts he chose; a note can be left on any of them
+    reportInto(sb, { uid, shared: true, name: p.name || u.name, age: p.age, bait: p.baitDate ? ud(pd(p.baitDate).getFullYear()) : "", shaikhName: A.myShaikh?.name || "", cur: c, guide: u.guide, extra: extrasOf(u.guide, p), sifat: l => shSifat(c, l),
+      after: async days => {
+        const ks = Object.keys(days).filter(k => days[k].kai || days[k].muh).sort().reverse(); if (!ks.length || my !== A.seq) return;
+        const cms = await A.be.list(`users/${uid}/comments`, { gte: ks[ks.length - 1] }).catch(() => []); const cm = Object.fromEntries(cms.map(x => [x.id, x.text]));
+        if (my !== A.seq || !sb.isConnected) return;
+        sb.insertAdjacentHTML("beforeend", `<h2 class="h2 sec">${t("kaiH")} · ${t("comment")}</h2>` + ks.map(k => { const x = days[k]; return `<div class="letter"><div class="lb">${esc(dayName(k, L()))}</div>${x.kai ? `<p><span class="lb">${t("kaiH")}:</span> ${esc(x.kai)}</p>` : ""}${x.muh ? `<p><span class="lb">${t("muhH")}:</span> ${esc(x.muh)}</p>` : ""}
+          <label class="f"><span>${t("comment")}</span><textarea data-cd="${esc(k)}" style="min-height:70px">${esc(cm[k] || "")}</textarea></label><button class="btn sm" data-cs="${esc(k)}" style="margin-top:6px">${t("saveNote")}</button></div>`; }).join(""));
+        on(sb, "[data-cs]", "click", async (e, b) => { const id = b.dataset.cs, txt = sb.querySelector(`[data-cd="${id}"]`).value.trim(); await save(`users/${uid}/comments/${id}`, { text: txt, at: Date.now() }, false); });
+      } });
   } else if (tab === "guide") {
     const g = JSON.parse(JSON.stringify(u.guide || { cur: c, history: [], mam: { dur: 100, ist: 100, extra: [] }, plan: [{ s: c, m: 30 }] }));
     g.mam = g.mam || { dur: 100, ist: 100, extra: [] }; g.mam.extra = g.mam.extra || []; g.plan = g.plan || [{ s: c, m: 30 }]; g.history = g.history || [];
@@ -762,8 +854,7 @@ async function vSaalik(uid, tab) {
 async function vShaikhSettings() {
   const s = A.myShaikh, uid = uidMe();
   const v = shell(t("tSettings"), `
-    <div class="card"><h2 class="h2">${t("myCode")}</h2><div class="code" id="cd">${esc(s.code || "—")}</div><p class="hint">${t("codeHint")}</p><button class="btn sm" id="nc">${t("newCode")}</button></div>
-    <div class="card sec"><label class="f" style="margin:0"><span>${t("shaikhName")}</span><input type="text" id="sn" value="${esc(s.name || "")}"></label></div>
+    <div class="card"><label class="f" style="margin:0"><span>${t("shaikhName")}</span><input type="text" id="sn" value="${esc(s.name || "")}"></label></div>
     <div class="card sec"><h2 class="h2">${t("noticeH")}</h2><textarea id="nt">${esc(s.notice || "")}</textarea><button class="btn sm pri" id="ns" style="margin-top:8px">${t("saveNotice")}</button></div>
     <div class="card sec"><h2 class="h2">${t("sifatNiyH")}</h2><p class="hint">${t("sifatHint")} ${t("sifatNiyHint")}</p>${S.map((x, i) => { const n = (s.niyyat || {})[i] || {}; return `<details class="sf"><summary>${i + 1}. ${esc(sn(i, L()))}${(s.sifat || {})[i] ? " ✓" : ""}</summary>
       <label class="f"><span>${t("sifatOf")} ${esc(sn(i, L()))}</span><textarea data-sf="${i}" style="min-height:70px" placeholder="${esc(defSifat(i, L()))}">${esc((s.sifat || {})[i] || "")}</textarea></label>
@@ -772,15 +863,7 @@ async function vShaikhSettings() {
     <div class="card sec">${sizeSel("fs")}</div>
     ${accountCard()}`);
   bindSize(v, "fs"); bindAccount(v);
-  v.querySelector("#nc").onclick = async () => {
-    const ch = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"; let code = ""; const a = crypto.getRandomValues(new Uint8Array(6)); a.forEach(x => code += ch[x % ch.length]);
-    const old = s.code;
-    const r = await save("codes/" + code, { shaikhId: uid, name: s.name || "" }, false);
-    if (r === "err") return;
-    if (old) A.be.del("codes/" + old).catch(() => {});
-    s.code = code; await save("shaikhs/" + uid, { code }, true, true); v.querySelector("#cd").textContent = code;
-  };
-  v.querySelector("#sn").oninput = e => { s.name = e.target.value; later("sn", () => { save("shaikhs/" + uid, { name: s.name }); if (s.code) save("codes/" + s.code, { shaikhId: uid, name: s.name }, false, true); }); };
+  v.querySelector("#sn").oninput = e => { s.name = e.target.value; later("sn", () => save("shaikhs/" + uid, { name: s.name })); };
   v.querySelector("#ns").onclick = () => { s.notice = v.querySelector("#nt").value.trim(); save("shaikhs/" + uid, { notice: s.notice }); };
   v.querySelector("#ss").onclick = () => {
     const sf = {}, ny = {};
@@ -824,7 +907,7 @@ function confirmBox(title, text, word, onOk) {
 }
 async function deleteMyData() {
   const uid = uidMe();
-  for (const sub of ["days", "ahwaal", "comments", "guide"]) {
+  for (const sub of ["days", "shared", "tk", "ahwaal", "comments", "guide"]) {
     const ls = await A.be.list(`users/${uid}/${sub}`).catch(() => []);
     for (const x of ls) await A.be.del(`users/${uid}/${sub}/${x.id}`).catch(() => {});
   }
@@ -844,79 +927,130 @@ function vPrivacy() {
 }
 const PRIVACY_EN = [
   ["What the app keeps", "Your Google name and email, the ta'aruf you write, your daily entries (namaz, azkaar, tilawat, muraqaba, kaifiyat, muhasaba), your letters of ahwaal, and your Shaikh's guidance and replies."],
-  ["Who can see it", "Only you and the one Shaikh you link to with his code. Other saaliks cannot see anything of yours. The app's administrator can see your name, email and ta'aruf to assign roles, but not your diary or letters."],
+  ["Who can see it", "Your diary is private. Your Shaikh reads your ta'aruf, ahwaal and kaifiyat write-up, your letters, and only the days you choose to send him, with only the parts you tick. Other saaliks see nothing of yours. The app's administrator sees your name, email, city and the Shaikh's name you wrote, to link you to him, but not your diary, write-up or letters."],
   ["Where it is kept", "In Google Firebase, in its Mumbai (asia-south1) data centre, protected by access rules that enforce the above. Some entries are also kept on your phone so the app works offline."],
   ["What the app does not do", "No advertising, no selling or sharing of data, and no tracking outside the app."],
-  ["Deleting", "Profile → Delete my account removes your diary, letters, guidance and profile. Unlinking from a Shaikh stops him seeing your diary."],
+  ["Deleting", "Profile → Delete my account removes your diary, the days you sent, your write-up, letters, guidance and profile. A day you sent can be taken back from the Today page."],
 ];
 const PRIVACY_UR = [
   ["ایپ کیا محفوظ کرتی ہے", "آپ کا گوگل نام اور ای میل، آپ کا تعارف، روزانہ اندراجات (نماز، اذکار، تلاوت، مراقبہ، کیفیات، محاسبہ)، احوال نامے، اور شیخ کی رہنمائی و جوابات۔"],
-  ["کون دیکھ سکتا ہے", "صرف آپ اور وہ ایک شیخ جن سے آپ ان کے کوڈ کے ذریعے منسلک ہوں۔ دوسرے سالکین آپ کا کچھ نہیں دیکھ سکتے۔ ایپ کے منتظم ذمہ داریاں دینے کے لیے آپ کا نام، ای میل اور تعارف دیکھ سکتے ہیں، لیکن ڈائری یا خطوط نہیں۔"],
+  ["کون دیکھ سکتا ہے", "آپ کی ڈائری نجی ہے۔ آپ کے شیخ آپ کا تعارف، احوال و کیفیات، احوال نامے، اور صرف وہ دن پڑھتے ہیں جو آپ انہیں بھیجیں، اور ان میں بھی صرف وہ حصے جو آپ منتخب کریں۔ دوسرے سالکین آپ کا کچھ نہیں دیکھ سکتے۔ ایپ کے منتظم آپ کو شیخ سے منسلک کرنے کے لیے آپ کا نام، ای میل، شہر اور لکھا ہوا شیخ کا نام دیکھتے ہیں، لیکن ڈائری، تعارف نامہ یا خطوط نہیں۔"],
   ["کہاں محفوظ ہے", "گوگل فائربیس کے ممبئی (asia-south1) ڈیٹا سینٹر میں، رسائی کے قواعد کے ساتھ جو اوپر کی پابندیاں نافذ کرتے ہیں۔ کچھ اندراجات فون پر بھی رہتے ہیں تاکہ ایپ بغیر انٹرنیٹ کے چل سکے۔"],
   ["ایپ کیا نہیں کرتی", "کوئی اشتہار نہیں، ڈیٹا کی فروخت یا کسی کو دینا نہیں، اور ایپ سے باہر کوئی نگرانی نہیں۔"],
-  ["حذف کرنا", "پروفائل ← اکاؤنٹ حذف کریں: آپ کی ڈائری، خطوط، رہنمائی اور پروفائل مٹا دیتا ہے۔ شیخ سے علیحدہ ہونے پر وہ آپ کی ڈائری نہیں دیکھ سکیں گے۔"],
+  ["حذف کرنا", "پروفائل ← اکاؤنٹ حذف کریں: آپ کی ڈائری، بھیجے گئے دن، تعارف نامہ، خطوط، رہنمائی اور پروفائل مٹا دیتا ہے۔ بھیجا ہوا دن آج کے صفحے سے واپس لیا جا سکتا ہے۔"],
 ];
 
-/* ================= FIRST-TIME SETUP (saalik) ================= */
-let setupStep = 0;
-async function vSetup() {
-  const p = A.me.p, U = A.lang === "ur", steps = 3;
-  const head = `<div class="row" style="justify-content:space-between"><span class="hint">${t("step")} ${nfmt(setupStep + 1)} ${t("of")} ${nfmt(steps)}</span>${setupStep < steps - 1 ? `<button class="btn sm" id="sSkip">${t("later")}</button>` : ""}</div>`;
-  let body = "";
-  if (setupStep === 0) body = `<h2 class="h2">${t("setup1")}</h2><p class="hint">${t("setup1h")}</p>
-    <label class="f"><span>${t("name")}</span><input type="text" id="name" value="${esc(p.name || A.me.name || "")}"></label>
-    <div class="grid2"><label class="f"><span>${t("age")}</span><input type="number" id="age" inputmode="numeric" value="${esc(p.age || "")}"></label><label class="f"><span>${t("city")}</span><input type="text" id="city" value="${esc(p.city || "")}"></label></div>
-    <label class="f"><span>${t("baitDate")}</span><input type="date" id="baitDate" value="${esc(p.baitDate || "")}"></label>
-    ${sizeSel("fs")}`;
-  else if (setupStep === 1) body = `<h2 class="h2">${t("setup2")}</h2><p class="hint">${t("codeHintSaalik")}</p>
-    ${A.me.shaikhId ? `<p><span class="lb">${t("linked")}:</span> ${esc(A.shaikh?.name || "")}</p>` : `<div class="row"><input type="text" id="code" placeholder="${t("code")}" style="max-width:200px;text-transform:uppercase;direction:ltr" autocapitalize="characters"><button class="btn pri" id="lnk">${t("link")}</button></div><p class="hint" id="cMsg"></p>`}`;
-  else body = `<h2 class="h2">${t("setup3")}</h2><p class="hint">${t("setup3h")}</p>
-    <button class="btn pri" id="sTest">${t("testVoice")}</button><p class="hint" id="vMsg"></p><div id="alarmBox"></div>`;
-  const v = shell(t("appShort"), `<div class="card">${head}${body}<div class="row" style="margin-top:18px;justify-content:flex-end">${setupStep ? `<button class="btn" id="sBack">${t("back")}</button>` : ""}<button class="btn pri" id="sNext">${setupStep < steps - 1 ? t("next") : t("finish")}</button></div></div>`, { tab: "today" });
-  const done = () => { saveMe({ p: { ...A.me.p, setupDone: true } }); setupStep = 0; location.hash = "#today"; route(); };
-  const sk = v.querySelector("#sSkip"); if (sk) sk.onclick = done;
-  const bk = v.querySelector("#sBack"); if (bk) bk.onclick = () => { setupStep--; vSetup(); };
-  if (setupStep === 0) {
-    bindSize(v, "fs");
-    v.querySelector("#sNext").onclick = () => {
-      const np = { ...A.me.p }; ["name", "age", "city", "baitDate"].forEach(id => np[id] = v.querySelector("#" + id).value.trim());
-      saveMe({ p: np, name: np.name || A.me.name }); setupStep = 1; vSetup();
+/* ================= TA'ARUF, AHWAAL, KAIFIYAT (written once, added to later) ================= */
+// users/{uid}/tk/main = { t, a, k, at, add: [{ at, s: "t"|"a"|"k", text }] }
+const TKS = [["t", "tkT", "tkTph"], ["a", "tkA", "tkAph"], ["k", "tkK", "tkKph"]];
+const dateTxt = ms => { const d = new Date(ms || 0); return dayName(dk(d), L()) + " " + (A.lang === "ur" ? ud(d.getFullYear()) : d.getFullYear()); };
+// one section as read by the Shaikh or the saalik: the first text, then each dated addition
+const tkSecHtml = (tk, sk, lk) => {
+  const adds = (tk?.add || []).filter(x => x.s === sk);
+  return `<h3 class="h2" style="font-size:17px;margin:14px 0 4px">${t(lk)}</h3>${tk?.[sk] ? `<p class="txt" style="white-space:pre-wrap;margin:0">${esc(tk[sk])}</p>` : `<p class="hint">${t("noTk")}</p>`}
+    ${adds.map(x => `<div class="letter" style="margin-top:8px"><div class="meta">${t("tkAdded")} · ${esc(dateTxt(x.at))}</div><div class="txt" style="white-space:pre-wrap">${esc(x.text)}</div></div>`).join("")}`;
+};
+async function vTk(gate) {
+  const my = ++A.seq, uid = uidMe(), p = A.me.p, U = A.lang === "ur";
+  if (gate) {
+    let dr = {}; try { dr = JSON.parse(localStorage.getItem("nsd.tkd." + uid) || "{}"); } catch (e) {}
+    const val = id => dr[id] ?? p[id] ?? (id === "name" ? A.me.name || "" : "");
+    const F = (id, k, type = "text", req = true, x = "") => `<label class="f"><span>${t(k)}${req ? " *" : ""}</span><input type="${type}" id="${id}" value="${esc(val(id))}" ${x}><small class="err" data-e="${id}"></small></label>`;
+    const v = shell(t("appShort"), `<div class="card"><h2 class="h2">${t("tkGateH")}</h2><p class="hint">${t("tkGateHint")}</p>
+      <div class="grid2">${F("name", "name")}${F("father", "father")}${F("age", "age", "number", true, 'inputmode="numeric" min="5" max="120"')}${F("city", "city")}${F("baitDate", "baitDate", "date")}${F("shName", "shName")}${F("phone", "phone", "tel", false, 'inputmode="tel" style="direction:ltr"')}
+      <label class="f"><span>${t("curSabaq")}</span><select id="cur">${opts(+(dr.cur ?? p.cur ?? 0))}</select></label></div></div>
+      ${TKS.map(([sk, lk, ph]) => `<div class="card sec"><h2 class="h2">${t(lk)} *</h2><textarea id="tk_${sk}" style="min-height:150px" placeholder="${esc(t(ph))}">${esc(dr["tk_" + sk] || "")}</textarea><small class="err" data-e="tk_${sk}"></small></div>`).join("")}
+      <button class="btn pri bigb sec" id="tkGo">${t("tkSubmit")}</button><p class="hint" id="tkMsg"></p>`, { tab: "today" });
+    v.querySelector("nav.tabs")?.remove(); document.querySelector("nav.tabs")?.remove();
+    const ids = ["name", "father", "age", "city", "baitDate", "shName", "phone", "cur", "tk_t", "tk_a", "tk_k"];
+    v.addEventListener("input", e => { const id = e.target.id; if (!ids.includes(id)) return; dr[id] = e.target.value; try { localStorage.setItem("nsd.tkd." + uid, JSON.stringify(dr)); } catch (x) {} const er = v.querySelector(`[data-e="${id}"]`); if (er) er.textContent = ""; });
+    v.querySelector("#cur").onchange = e => { dr.cur = e.target.value; try { localStorage.setItem("nsd.tkd." + uid, JSON.stringify(dr)); } catch (x) {} };
+    v.querySelector("#tkGo").onclick = async () => {
+      const g = id => (v.querySelector("#" + id).value || "").trim();
+      let bad = null;
+      ["name", "father", "age", "city", "baitDate", "shName"].forEach(id => { if (!g(id)) { v.querySelector(`[data-e="${id}"]`).textContent = t("tkNeedF"); bad = bad || id; } });
+      TKS.forEach(([sk]) => { if (g("tk_" + sk).length < 20) { v.querySelector(`[data-e="tk_${sk}"]`).textContent = t("tkNeed"); bad = bad || "tk_" + sk; } });
+      if (bad) { v.querySelector("#" + bad).scrollIntoView({ block: "center" }); v.querySelector("#" + bad).focus(); return; }
+      const btn = v.querySelector("#tkGo"); btn.disabled = true;
+      const now = Date.now(), tk = { t: g("tk_t"), a: g("tk_a"), k: g("tk_k"), at: now, add: [] };
+      const r1 = await save(`users/${uid}/tk/main`, tk, false, true);
+      if (r1 === "err") { btn.disabled = false; v.querySelector("#tkMsg").textContent = U ? "محفوظ نہیں ہو سکا، دوبارہ کوشش کریں۔" : "Could not save. Please try again."; return; }
+      const np = { ...A.me.p, name: g("name"), father: g("father"), age: g("age"), city: g("city"), baitDate: g("baitDate"), shName: g("shName"), phone: g("phone"), tkAt: now };
+      if (!A.guide) np.cur = +v.querySelector("#cur").value;
+      Object.assign(A.me, { p: np, name: np.name }); A.tk = tk;
+      await save("users/" + uid, { p: np, name: np.name }, true, true);
+      try { localStorage.removeItem("nsd.tkd." + uid); localStorage.setItem("nsd.me." + uid, JSON.stringify(A.me)); } catch (e) {}
+      toast(t("sent")); location.hash = "#today"; route();
     };
-  } else if (setupStep === 1) {
-    const l = v.querySelector("#lnk"); if (l) l.onclick = () => linkShaikh(v, () => vSetup());
-    v.querySelector("#sNext").onclick = () => { setupStep = 2; vSetup(); };
-  } else {
-    v.querySelector("#sTest").onclick = () => testVoice(v.querySelector("#vMsg"));
-    N.exactAlarmOk().then(ok => { if (ok) return; const box = v.querySelector("#alarmBox"); if (!box) return; box.innerHTML = `<div class="note"><b>${t("alarmPerm")}</b> — ${t("alarmHint")} <button class="btn sm" id="bAlarm">${t("alarmPerm")}</button></div>`; box.querySelector("#bAlarm").onclick = () => N.askExactAlarm(); });
-    v.querySelector("#sNext").onclick = done;
+    return;
   }
-}
-async function linkShaikh(v, after) {
-  const code = v.querySelector("#code").value.trim().toUpperCase(), msg = v.querySelector("#cMsg");
-  if (!/^[A-Z0-9]{6}$/.test(code)) { msg.textContent = t("badCode"); return; }
-  const c = await A.be.get("codes/" + code).catch(() => null);
-  if (!c) { msg.textContent = t("badCode"); return; }
-  const r = await save("users/" + uidMe(), { shaikhId: c.shaikhId, linkCode: code });
-  if (r !== "err") { A.me.shaikhId = c.shaikhId; A.me.linkCode = code; await loadLink(); after(); }
+  const v = shell(t("tkH"), `<div class="loading" style="min-height:30vh"><div class="spin"></div></div>`, { back: "#profile", tab: "profile" });
+  const tk = A.tk || (A.tk = await A.be.get(`users/${uid}/tk/main`).catch(() => null)) || { t: "", a: "", k: "", add: [] };
+  if (my !== A.seq) return;
+  v.innerHTML = `<p class="hint">${t("tkGateHint")}</p>` + TKS.map(([sk, lk]) => `<div class="card sec">${tkSecHtml(tk, sk, lk)}
+    <label class="f" style="margin-top:10px"><span>${t("tkAdd")}</span><textarea data-ta="${sk}" style="min-height:80px"></textarea></label><button class="btn sm pri" data-tadd="${sk}" style="margin-top:6px">${t("tkAddBtn")}</button></div>`).join("");
+  on(v, "[data-tadd]", "click", async (e, b) => {
+    const sk = b.dataset.tadd, ta = v.querySelector(`[data-ta="${sk}"]`), text = ta.value.trim(); if (!text) return;
+    b.disabled = true; tk.add = [...(tk.add || []), { at: Date.now(), s: sk, text }];
+    const r = await save(`users/${uid}/tk/main`, tk, false);
+    if (r === "err") { tk.add.pop(); b.disabled = false; return; }
+    A.tk = tk; vTk(false);
+  });
 }
 
-/* ================= ADMIN: give or remove the Shaikh role ================= */
+/* ================= FIRST-TIME SETUP (saalik) ================= */
+// after the ta'aruf: one step to hear the bell and voice and allow alarms
+async function vSetup() {
+  const v = shell(t("appShort"), `<div class="card"><div class="row" style="justify-content:space-between"><h2 class="h2">${t("setup3")}</h2><button class="btn sm" id="sSkip">${t("later")}</button></div><p class="hint">${t("setup3h")}</p>
+    <button class="btn pri" id="sTest">${t("testVoice")}</button><p class="hint" id="vMsg"></p><div id="alarmBox"></div>
+    ${sizeSel("fs")}<div class="row" style="margin-top:18px;justify-content:flex-end"><button class="btn pri" id="sNext">${t("finish")}</button></div></div>`, { tab: "today" });
+  const done = () => { saveMe({ p: { ...A.me.p, setupDone: true } }); location.hash = "#today"; route(); };
+  bindSize(v, "fs");
+  v.querySelector("#sSkip").onclick = done; v.querySelector("#sNext").onclick = done;
+  v.querySelector("#sTest").onclick = () => testVoice(v.querySelector("#vMsg"));
+  N.exactAlarmOk().then(ok => { if (ok) return; const box = v.querySelector("#alarmBox"); if (!box) return; box.innerHTML = `<div class="note"><b>${t("alarmPerm")}</b> — ${t("alarmHint")} <button class="btn sm" id="bAlarm">${t("alarmPerm")}</button></div>`; box.querySelector("#bAlarm").onclick = () => N.askExactAlarm(); });
+}
+/* ================= ADMIN: link saaliks to their Shaikh, give or remove the Shaikh role ================= */
+// guess the Shaikh from the name the saalik wrote: compare the words, ignoring titles
+const nameWords = x => String(x || "").toLowerCase().replace(/[.,،()\-]/g, " ").split(/\s+/).filter(w => w.length > 1 && !["hazrat", "hz", "hzt", "sb", "sahab", "sahib", "shaikh", "sheikh", "maulana", "mufti", "حضرت", "صاحب", "شیخ", "مولانا", "مفتی", "جی"].includes(w));
+function guessShaikh(typed, shs) {
+  const tw = nameWords(typed); if (!tw.length) return "";
+  let best = "", score = 0;
+  shs.forEach(sh => { const sw = nameWords(sh.p?.name || sh.name); const sc = tw.filter(w => sw.some(x => x === w || x.startsWith(w) || w.startsWith(x))).length; if (sc > score) { score = sc; best = sh.id; } });
+  return best;
+}
 async function vAdmin() {
   const my = ++A.seq, back = A.role === "shaikh" ? "#settings" : "#profile";
-  const v = shell(t("adminH"), `<div class="card"><p class="hint">${t("adminHint")}</p><div class="row"><input type="text" id="em" placeholder="name@gmail.com" style="direction:ltr;max-width:280px" inputmode="email"><button class="btn pri" id="find">${t("find")}</button></div><div id="res"></div></div>
+  const v = shell(t("adminH"), `<div class="card"><h2 class="h2">${t("newSaaliks")}</h2><p class="hint">${t("adminLinkHint")}</p><div id="nw"><div class="spin"></div></div></div>
+    <div class="card sec"><h2 class="h2">${t("allSaaliks")}</h2><p class="hint">${t("adminHint")}</p><div class="row"><input type="text" id="em" placeholder="name@gmail.com" style="direction:ltr;max-width:280px" inputmode="email"><button class="btn pri" id="find">${t("find")}</button></div><div id="res"></div></div>
     <div class="card sec"><h2 class="h2">${t("shaikhsH")}</h2><div id="sh"><div class="spin"></div></div></div>`, { back, tab: back.slice(1) });
+  const [shs, fresh] = await Promise.all([A.be.list("users", { where: ["role", "shaikh"] }).catch(() => []), A.be.list("users", { where: ["shaikhId", null] }).catch(() => [])]);
+  if (my !== A.seq) return;
+  const shName = id => { const x = shs.find(y => y.id === id); return x ? (x.p?.name || x.name || x.email) : ""; };
+  const pickSel = (uid, sel) => `<select data-pick="${esc(uid)}" style="max-width:190px"><option value="">${t("noneSh")}</option>${shs.map(x => `<option value="${esc(x.id)}"${x.id === sel ? " selected" : ""}>${esc(x.p?.name || x.name || x.email)}</option>`).join("")}</select>`;
+  const assignRow = u => `<div class="letter"><b>${esc(u.p?.name || u.name || "—")}</b> <span class="hint" style="direction:ltr">${esc(u.email || "")}</span>
+    <div class="hint">${u.p?.city ? esc(u.p.city) + " · " : ""}${u.p?.shName ? t("typed") + ": " + esc(u.p.shName) : ""}${u.p?.tkAt ? "" : " · " + t("tkNotYet")}</div>
+    <div class="row" style="margin-top:6px">${pickSel(u.id, u.shaikhId || guessShaikh(u.p?.shName, shs))}<button class="btn sm pri" data-assign="${esc(u.id)}">${t("assign")}</button></div></div>`;
   const row = u => `<div class="letter"><b>${esc(u.p?.name || u.name || "—")}</b> <span class="hint" style="direction:ltr">${esc(u.email || "")}</span><br><span class="tag ${u.role === "shaikh" ? "blue" : ""}">${u.role === "shaikh" ? t("roleShaikh") : t("roleSaalik")}</span>
-    <button class="btn sm" data-role="${esc(u.id)}" data-to="${u.role === "shaikh" ? "saalik" : "shaikh"}" style="margin-inline-start:8px">${u.role === "shaikh" ? t("makeSaalik") : t("makeShaikh")}</button></div>`;
-  const bindRows = box => on(box, "[data-role]", "click", async (e, b) => { const r = await save("users/" + b.dataset.role, { role: b.dataset.to }, true); if (r !== "err") vAdmin(); });
+    <button class="btn sm" data-role="${esc(u.id)}" data-to="${u.role === "shaikh" ? "saalik" : "shaikh"}" style="margin-inline-start:8px">${u.role === "shaikh" ? t("makeSaalik") : t("makeShaikh")}</button>
+    ${u.role !== "shaikh" ? `<div class="hint" style="margin-top:6px">${t("linkedTo")}: ${esc(shName(u.shaikhId) || "—")}${u.p?.shName ? " · " + t("typed") + ": " + esc(u.p.shName) : ""}</div><div class="row" style="margin-top:4px">${pickSel(u.id, u.shaikhId || "")}<button class="btn sm pri" data-assign="${esc(u.id)}">${t("assign")}</button></div>` : ""}</div>`;
+  const bind = box => {
+    on(box, "[data-role]", "click", async (e, b) => { const r = await save("users/" + b.dataset.role, { role: b.dataset.to }, true); if (r !== "err") vAdmin(); });
+    on(box, "[data-assign]", "click", async (e, b) => {
+      const id = b.dataset.assign, sel = box.querySelector(`[data-pick="${CSS.escape(id)}"]`).value || null;
+      b.disabled = true; const r = await save("users/" + id, { shaikhId: sel, linkCode: null }, true);
+      if (r !== "err") { b.textContent = "✓ " + (sel ? shName(sel) : t("noneSh")); } else b.disabled = false;
+    });
+  };
+  const waiting = fresh.filter(u => u.role !== "shaikh").sort((a, b) => (!!b.p?.tkAt - !!a.p?.tkAt) || ((b.p?.tkAt || b.createdAt || 0) - (a.p?.tkAt || a.createdAt || 0)));
+  const nw = v.querySelector("#nw"); nw.innerHTML = waiting.length ? waiting.map(assignRow).join("") : `<p class="hint">${t("noNew")}</p>`; bind(nw);
   v.querySelector("#find").onclick = async () => {
     const em = v.querySelector("#em").value.trim().toLowerCase(), res = v.querySelector("#res");
     if (!em) return; res.innerHTML = `<div class="spin"></div>`;
-    let ls = await A.be.list("users", { where: ["email", em] }).catch(() => []);
-    res.innerHTML = ls.length ? ls.map(row).join("") : `<p class="hint">${t("notFound")}</p>`; bindRows(res);
+    const ls = await A.be.list("users", { where: ["email", em] }).catch(() => []);
+    res.innerHTML = ls.length ? ls.map(row).join("") : `<p class="hint">${t("notFound")}</p>`; bind(res);
   };
-  const shs = await A.be.list("users", { where: ["role", "shaikh"] }).catch(() => []);
-  if (my !== A.seq) return;
-  const box = v.querySelector("#sh"); box.innerHTML = shs.length ? shs.map(row).join("") : `<p class="hint">—</p>`; bindRows(box);
+  const box = v.querySelector("#sh"); box.innerHTML = shs.length ? shs.map(row).join("") : `<p class="hint">—</p>`; bind(box);
 }
 
 /* ================= VOICE CHOOSER (e.g. a man's Urdu voice) ================= */
