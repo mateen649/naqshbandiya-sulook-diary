@@ -2,6 +2,7 @@ import { S, NZ, CK, SPOKEN, AYAT, DAYS, T, dk, pd, addD, today, ud, esc, normDay
 import { backend, hasFirebase } from "./backend.js";
 import * as N from "./native.js";
 import { NIY, speakable, hiFallback, defSifat } from "./niyyat.js";
+import { WZ } from "./wazaif.js";
 import { range, shift, rangeTitle, periodData, summary, summaryText, drawPdf, sn, dayName, PARTS } from "./report.js";
 
 /* ---------------- state ---------------- */
@@ -113,7 +114,7 @@ export async function boot() {
     if (!A.user || A.user.uid !== u.uid) return;
     const home = A.role === "shaikh" ? "#saaliks" : "#today";
     const h = location.hash.slice(1).split("/")[0];
-    const valid = (A.role === "shaikh" ? ["saaliks", "inbox", "settings", "s"] : ["today", "timer", "report", "ahwaal", "profile", "tk"]).concat(["privacy", "admin"]);
+    const valid = (A.role === "shaikh" ? ["saaliks", "inbox", "settings", "s"] : ["today", "timer", "report", "ahwaal", "profile", "tk", "azkaar"]).concat(["privacy", "admin"]);
     if (run.on && A.role === "saalik") history.replaceState(null, "", "#timer");
     else if (!valid.includes(h)) { history.replaceState(null, "", home); }
     route();
@@ -235,6 +236,7 @@ function route() {
   if (v === "ahwaal") return vAhwaal();
   if (v === "profile") return vProfile();
   if (v === "tk") return vTk(false);
+  if (v === "azkaar") return vAzkaar();
   return vToday();
 }
 
@@ -288,7 +290,7 @@ async function vToday() {
     ${cm?.text ? `<div class="note"><span class="lb">${t("shaikhNote")}:</span> ${esc(cm.text)}</div>` : ""}
     <div class="prog"><div><b>${nfmt(prayed)}/${nfmt(5)}</b><span>${U ? "نمازیں" : "namaz"}</span></div><div><b>${nfmt(zK.filter(x => d.c[x]).length)}/${nfmt(zK.length)}</b><span>${t("azkarH")}</span></div><div><b>${nfmt(murMin)}</b><span>${U ? "منٹ مراقبہ" : "min muraqaba"}</span></div></div>
     <div class="card"><div class="sech"><h2>${t("namazH")}</h2><small>${U ? "دبائیں: جماعت ← انفرادی ← قضا" : "Tap: jamaat → alone → qaza"}</small></div><div class="nzrow">${NZ.map(nzBox).join("")}</div></div>
-    ${fold("z", t("azkarH"), nfmt(cnt(zK)), `<div class="chips">${grp("z").map(([key, en, ur, tb]) => chip(key, lab(en, ur), tb)).join("")}${myZ.map(x => chip("y_" + x.id, x.name, null, +x.n || 0)).join("")}${addChip("z")}</div>${ownForm("z")}`, true)}
+    ${fold("z", t("azkarH"), nfmt(cnt(zK)), `<a class="btn sm pri wzgo" href="#azkaar">${t("wzOpen")}</a><div class="chips">${grp("z").map(([key, en, ur, tb]) => chip(key, lab(en, ur), tb)).join("")}${myZ.map(x => chip("y_" + x.id, x.name, null, +x.n || 0)).join("")}${addChip("z")}</div>${ownForm("z")}`, true)}
     ${extra.length ? fold("x", t("extraH"), nfmt(cnt(xK)), `<div class="chips">${extra.map(x => chip("x_" + x.id, lab(x.en || x.ur, x.ur || x.en), null, +x.n || 0)).join("")}</div>`, true) : ""}
     ${fold("n", t("nawafilH"), nfmt(cnt(nK)), `<div class="chips">${grp("n").map(([key, en, ur]) => chip(key, lab(en, ur))).join("")}${myN.map(x => chip("w_" + x.id, x.name)).join("")}${addChip("n")}</div>${ownForm("n")}`, false)}
     ${fold("t", U ? "تلاوت" : "Tilawat", (d.q.amt ? esc(d.q.amt) + " · " : "") + nfmt(cnt(tK)), `<div class="chips"><button class="chip${d.q.done ? " on" : ""}" id="qDone">${t("quranDone")}</button>${grp("t").map(([key, en, ur]) => chip(key, lab(en, ur))).join("")}</div>
@@ -1009,6 +1011,45 @@ async function vTk(gate) {
     if (r === "err") { tk.add.pop(); b.disabled = false; return; }
     A.tk = tk; vTk(false);
   });
+}
+
+/* ================= WAZAIF: morning, evening and bedtime azkaar to read ================= */
+// progress is kept on the phone per day; finishing a set ticks it on the Today page
+const wzKey = () => "nsd.wz." + today();
+const wzLoad = () => { try { return JSON.parse(localStorage.getItem(wzKey()) || "{}"); } catch (e) { return {}; } };
+const wzSave = o => { try { localStorage.setItem(wzKey(), JSON.stringify(o)); } catch (e) {} };
+function vAzkaar() {
+  const my = ++A.seq, U = A.lang === "ur", h = new Date().getHours();
+  if (!A.wzF) A.wzF = h >= 4 && h < 13 ? "m" : h < 21 ? "e" : "s";
+  const f = A.wzF, list = WZ.map((x, i) => ({ ...x, i })).filter(x => x.t.includes(f)), prog = wzLoad();
+  const key = x => f + ":" + x.i, need = x => x.c || 1, got = x => Math.min(prog[key(x)] || 0, need(x)), done = x => got(x) >= need(x);
+  const nDone = list.filter(done).length;
+  const card = x => `<div class="wz${done(x) ? " done" : ""}" data-wz="${x.i}" role="button" tabindex="0">
+      <div class="wzh"><span class="wzn">${nfmt(x.n)}</span>${need(x) > 1 ? `<span class="wzc">${nfmt(got(x))}/${nfmt(need(x))}</span>` : ""}${x.cNote ? `<small class="hint">${esc(x.cNote[U ? 1 : 0])}</small>` : ""}<span class="wzok">${done(x) ? "✓" : ""}</span></div>
+      ${x.long ? `<p class="wzl">${esc(U ? x.ur : x.ro)}</p><p class="hint">${t("wzMushaf")}</p>` : `<p class="wza" lang="ar" dir="rtl">${esc((f === "e" && x.ae) || x.a).replace(/\n/g, "<br>")}</p><p class="wzf">${esc(U ? x.ur : x.ro)}${x.ref ? ` <span class="wzr">(${esc(x.ref)})</span>` : ""}</p>`}
+    </div>`;
+  const v = shell(t("wzH"), `<div class="seg" role="tablist">${[["m", "wzM"], ["e", "wzE"], ["s", "wzS"]].map(([k2, l]) => `<button role="tab" data-wf="${k2}" aria-pressed="${f === k2}" aria-selected="${f === k2}">${t(l)}</button>`).join("")}</div>
+    <div class="wzp"><div class="bar"><i style="width:${Math.round(nDone / list.length * 100)}%"></i></div><small>${nfmt(nDone)}/${nfmt(list.length)} ${t("wzRead")}</small></div>
+    <p class="hint">${t("wzHint")}</p>
+    ${list.map(card).join("")}
+    ${nDone ? `<button class="btn sm sec" id="wzReset">${t("wzReset")}</button>` : ""}`, { back: "#today", tab: "today" });
+  on(v, "[data-wf]", "click", (e, b) => { A.wzF = b.dataset.wf; vAzkaar(); window.scrollTo(0, 0); });
+  const tapCard = async el => {
+    const x = list.find(y => y.i === +el.dataset.wz), o = wzLoad(), k2 = key(x);
+    o[k2] = done(x) ? 0 : (o[k2] || 0) + 1; wzSave(o); prog[k2] = o[k2]; N.tap();
+    // a finished item, and a finished set, are ticked on the Today page
+    if (A.role === "saalik" && (x.ck && done(x) || f !== "s" && list.every(done))) {
+      const uid = uidMe(), d = await getDay(uid, today());
+      if (x.ck && done(x)) d.c[x.ck] = true;
+      if (f !== "s" && list.every(done) && !d.c[f === "m" ? "mAzkar" : "eAzkar"]) { d.c[f === "m" ? "mAzkar" : "eAzkar"] = true; toast(t(f === "m" ? "wzMDone" : "wzEDone")); }
+      saveDay(uid, today());
+    }
+    if (my !== A.seq) return;
+    const y = window.scrollY; vAzkaar(); window.scrollTo(0, y);
+  };
+  on(v, "[data-wz]", "click", (e, el) => tapCard(el));
+  on(v, "[data-wz]", "keydown", (e, el) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); tapCard(el); } });
+  const rs = v.querySelector("#wzReset"); if (rs) rs.onclick = () => { const o = wzLoad(); list.forEach(x => delete o[key(x)]); wzSave(o); vAzkaar(); };
 }
 
 /* ================= FIRST-TIME SETUP (saalik) ================= */

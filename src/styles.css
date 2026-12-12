@@ -235,3 +235,15 @@ details.sf summary{cursor:pointer;min-height:40px;display:flex;align-items:cente
 .chip.addc{border-style:dashed;color:var(--lap);background:transparent}
 .ownf{margin-top:10px}
 .ownf[hidden],.chip[hidden]{display:none}
+.wzgo{display:inline-flex;margin-bottom:10px;text-decoration:none}
+.wzp{display:flex;align-items:center;gap:10px;margin:12px 0 2px}.wzp .bar{flex:1;height:6px;border-radius:3px;background:#dfe6f6;overflow:hidden}.wzp .bar i{display:block;height:100%;background:var(--lap);transition:width .3s}
+.wz{background:#fff;border:1px solid #dfe6f6;border-radius:14px;padding:12px 14px;margin:10px 0;cursor:pointer;-webkit-tap-highlight-color:transparent;transition:transform .08s}
+.wz:active{transform:scale(.99)}
+.wz.done{border-color:#7fc49a;background:#f3fbf6}
+.wzh{display:flex;align-items:center;gap:8px}
+.wzn{min-width:26px;height:26px;border-radius:13px;background:#e8eefb;color:var(--lap);display:inline-flex;align-items:center;justify-content:center;font:700 13px "Hanken Grotesk"}
+.wzc{font:600 13px "Hanken Grotesk";color:var(--lap);background:#eef3fc;border-radius:10px;padding:2px 9px}
+.wzok{margin-inline-start:auto;color:#2e8b57;font-weight:700}
+.wza{font:400 22px/2.05 "Amiri",serif;color:#0f2f6b;text-align:right;direction:rtl;margin:6px 0 4px}
+.wzf{font-size:14px;color:var(--ink2,#475369);margin:0}.wzr{color:#8a94a8;font-size:12px}
+.wzl{font-size:17px;margin:6px 0 0}
