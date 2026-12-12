@@ -56,3 +56,8 @@ export const WZ = [
   { n: "6", t: "s", c: 100, a: "سُبْحَانَ اللّٰهِ ۳۳ · اَلْحَمْدُ لِلّٰهِ ۳۳ · اَللّٰهُ أَكْبَرُ ۳۴", ur: "۳۳ مرتبہ سبحان اللہ، ۳۳ مرتبہ الحمد للہ، ۳۴ مرتبہ اللہ اکبر", ro: "33 Subhanallah, 33 Alhamdulillah, 34 Allahu Akbar", ref: "بخاری" },
   { n: "7", t: "s", a: "اَللّٰهُمَّ قِنِي عَذَابَكَ يَوْمَ تَبْعَثُ عِبَادَكَ", ur: "سوتے وقت", ro: "At bedtime", ref: "ابوداؤد" },
 ];
+
+// Hazrat's instruction: morning and evening wazaif are read 3 times each, except
+// Allahumma ajirni minan-naar and Hasbiyallahu (7 times), and the dua whose wording
+// changes between morning and evening (as written). Bedtime counts stay as they are.
+WZ.forEach(x => { if (x.t !== "s" && !x.long && !x.ae && x.n !== "2" && x.n !== "3") x.c = 3; });
